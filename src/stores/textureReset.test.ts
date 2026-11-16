@@ -48,14 +48,18 @@ describe("resetting a texture", () => {
     const store = usePackStore();
     store.loadTextures(["block/lantern.png"]);
     await store.selectItem("block/lantern.png");
+    store.saveHistorySnapshot();
     store.layers[0].data[32][0] = "#ffffff";
     store.markItemEdited(store.activeItemId);
     store.selectFrame(2);
+    store.setLayerOpacity(0, 0.5);
+    store.undo();
     expect(await store.resetActiveTexture(store.activeItemId)).toBe(true);
     expect(store.activeFrameIndex).toBe(0);
     expect([store.width, store.height]).toEqual([16, 48]);
     expect(store.layers[0].data[32][0]).toBe("#123456");
     expect(store.getEditedItems()).toEqual([]);
+    expect(store.frameHistories.size).toBe(0);
   });
 
   it("preserves edits when the default cannot load or is unavailable", async () => {

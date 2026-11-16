@@ -23,6 +23,159 @@ describe("animation persistence and category migration", () => {
     localStorage.clear();
   });
 
+  it.each(["sprite sheet", "numbered items"])("preserves independent undo and redo across frames and textures for %s", async (kind) => {
+    const store = createStore();
+    const ids = kind === "sprite sheet" ? ["block/lantern.png"] : ["item/clock_00.png", "item/clock_01.png"];
+    store.loadTextures([...ids, "block/stone.png"]);
+    async function select(index: number) {
+      await store.selectItem(ids[index] ?? ids[0]);
+      if (kind === "sprite sheet") store.selectFrame(index);
+    }
+    function paint(color: string) {
+      store.saveHistorySnapshot();
+      const { x, y } = store.frameRect;
+      store.layers[0].data[y][x] = color;
+      store.markItemEdited(store.activeItemId);
+    }
+    await select(0);
+    paint("#111111");
+    paint("#222222");
+    store.undo();
+    const firstUndo = [...store.historyStack], firstRedo = [...store.redoStack];
+
+    await select(1);
+    expect([store.canUndo, store.canRedo]).toEqual([false, false]);
+    paint("#aaaaaa");
+    paint("#bbbbbb");
+    store.undo();
+    const secondUndo = [...store.historyStack], secondRedo = [...store.redoStack];
+    await store.selectItem("block/stone.png");
+    expect([store.canUndo, store.canRedo]).toEqual([false, false]);
+    await select(0);
+    expect([store.canUndo, store.canRedo]).toEqual([true, true]);
+    expect(store.historyStack).toEqual(firstUndo);
+    expect(store.redoStack).toEqual(firstRedo);
+    expect(store.frameLayers[0].data[0][0]).toBe("#111111");
+    store.undo();
+    expect(store.frameLayers[0].data[0][0]).toBeNull();
+    store.redo();
+    paint("#333333");
+    expect(store.canRedo).toBe(false);
+
+    await select(1);
+    expect(store.historyStack).toEqual(secondUndo);
+    expect(store.redoStack).toEqual(secondRedo);
+    expect(store.frameLayers[0].data[0][0]).toBe("#aaaaaa");
+    store.redo();
+    expect(store.frameLayers[0].data[0][0]).toBe("#bbbbbb");
+    await select(0);
+    expect(store.frameLayers[0].data[0][0]).toBe("#333333");
+  });
+
+  it("bounds each frame independently at 40 isolated snapshots", async () => {
+    const store = createStore();
+    store.loadTextures(["block/lantern.png"]);
+    await store.selectItem("block/lantern.png");
+    for (const index of [0, 1]) {
+      store.selectFrame(index);
+      for (let step = 0; step < 45; step++) {
+        store.saveHistorySnapshot();
+        store.layers[0].data[store.frameRect.y][0] = `#${(step + 1).toString(16).padStart(6, "0")}`;
+      }
+    }
+    for (const index of [0, 1]) {
+      store.selectFrame(index);
+      expect(store.historyStack).toHaveLength(40);
+      for (let step = 0; step < 40; step++) store.undo();
+      expect(store.frameLayers[0].data[0][0]).toBe("#000005");
+      expect(store.canUndo).toBe(false);
+      expect(store.redoStack).toHaveLength(40);
+      for (let step = 0; step < 40; step++) store.redo();
+      expect(store.frameLayers[0].data[0][0]).toBe("#00002d");
+    }
+  });
+
+  it("retains shared layer snapshots without reverting other frames' later pixels", async () => {
+    const store = createStore();
+    store.loadTextures(["block/lantern.png", "block/stone.png"]);
+    await store.selectItem("block/lantern.png");
+    store.addLayer();
+    store.layers[1].data[0][0] = "#abcdef";
+    store.setLayerOpacity(1, 0.4);
+    store.toggleLayerVisibility(0);
+    const undo = [...store.historyStack];
+    store.selectFrame(1);
+    store.saveHistorySnapshot();
+    store.layers[1].data[16][0] = "#123456";
+    await store.selectItem("block/stone.png");
+    await store.selectItem("block/lantern.png");
+    expect(store.historyStack).toEqual(undo);
+    store.undo();
+    expect(store.layers[0].visible).toBe(true);
+    store.undo();
+    expect(store.layers[1].opacity ?? 1).toBe(1);
+    expect(store.layers[1].data[0][0]).toBe("#abcdef");
+    expect(store.layers[1].data[16][0]).toBe("#123456");
+    store.redo();
+    store.redo();
+    expect(store.layers[0].visible).toBe(false);
+    expect(store.layers[1].opacity).toBe(0.4);
+    store.selectFrame(1);
+    store.undo();
+    expect(store.layers[1].data[16][0]).toBeNull();
+    expect(store.layers[1].data[0][0]).toBe("#abcdef");
+    expect(store.layers[1].opacity).toBe(0.4);
+    expect(store.layers[0].visible).toBe(false);
+  });
+
+  it("keys repeated and out-of-order playback entries by physical cell", async () => {
+    const store = createStore();
+    store.loadTextures(["item/custom.png"]);
+    store.importedPackId = "test-pack";
+    const item = store.categories[0].items[0];
+    item.metadata = '{"animation":{"width":1,"height":1,"frames":[1,0,1]}}';
+    item.sourceWidth = 2;
+    item.sourceHeight = 1;
+    item.savedLayers = [{ id: "base", name: "Base", visible: true, data: [[null, null]] }];
+    await store.selectItem(item.id);
+    store.saveHistorySnapshot();
+    store.layers[0].data[0][1] = "#abcdef";
+    store.selectFrame(1);
+    expect(store.canUndo).toBe(false);
+    store.selectFrame(2);
+    expect(store.canUndo).toBe(true);
+    store.undo();
+    expect(store.layers[0].data).toEqual([[null, null]]);
+    store.selectFrame(0);
+    expect(store.canRedo).toBe(true);
+    store.redo();
+    expect(store.layers[0].data).toEqual([[null, "#abcdef"]]);
+  });
+
+  it("cleans geometry-incompatible histories on shared resize and all histories on project replacement", async () => {
+    const store = createStore();
+    store.loadTextures(["block/lantern.png", "block/stone.png"]);
+    await store.selectItem("block/stone.png");
+    store.setLayerOpacity(0, 0.5);
+    await store.selectItem("block/lantern.png");
+    store.saveHistorySnapshot();
+    store.selectFrame(1);
+    store.resizeCanvas(32);
+    store.selectFrame(0);
+    expect([store.canUndo, store.canRedo]).toEqual([false, false]);
+    store.selectFrame(1);
+    store.undo();
+    expect([store.frameWidth, store.frameHeight]).toEqual([16, 16]);
+    await store.selectItem("block/stone.png");
+    expect(store.canUndo).toBe(true);
+    store.saveProjectLocal();
+    expect(store.loadProjectLocal()).toBe(true);
+    expect(store.frameHistories.size).toBe(0);
+    store.saveHistorySnapshot();
+    store.loadTextures(["block/dirt.png"]);
+    expect(store.frameHistories.size).toBe(0);
+  });
+
   it("regroups an existing save without losing edited sheets or the selected frame", async () => {
     const store = createStore();
     store.loadTextures(["block/lantern.png", "block/oak_log_top.png", "item/iron_ingot.png"]);

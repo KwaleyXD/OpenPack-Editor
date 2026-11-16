@@ -33,7 +33,7 @@ describe("pack workflow actions", () => {
     store.addLayer();
     store.layers[1].data[15][15] = "#abcdef";
     store.layers[1].visible = false;
-    store.historyStack = [];
+    store.historyStack.length = 0;
     store.resizeCanvasAdvanced(32, 24, "bottom-right", false);
     expect(store.historyStack).toHaveLength(1);
     expect([store.width, store.height]).toEqual([32, 24]);
@@ -90,13 +90,15 @@ describe("pack workflow actions", () => {
   it("rejects invalid resizes without history, redo or data mutations and keeps no-op resizes inert", () => {
     const store = usePackStore();
     const before = JSON.stringify(store.layers);
-    store.redoStack = [before];
+    store.saveHistorySnapshot();
+    store.undo();
+    const redo = [...store.redoStack];
     expect(() => store.resizeCanvasAdvanced(0, 32, "center", true)).toThrow(RangeError);
     expect(() => store.resizeCanvasAdvanced(32, 1.5, "center", false)).toThrow(RangeError);
     store.resizeCanvasAdvanced(16, 16, "center", true);
     expect(JSON.stringify(store.layers)).toBe(before);
     expect(store.historyStack).toEqual([]);
-    expect(store.redoStack).toEqual([before]);
+    expect(store.redoStack).toEqual(redo);
   });
 
   it("creates and immediately persists a clean pack with the full manifest while preserving custom palettes", async () => {

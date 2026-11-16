@@ -15,8 +15,22 @@ import { groupNumberedTextures } from "../logic/numberedTextureGroups";
 import { applySelection, copySelection, type PixelClipboard, type Selection } from "../logic/selectionLogic";
 import { getSourceTextureBlob } from "./sourcePackStorage";
 
-const HISTORY_LIMIT = 30;
+const HISTORY_LIMIT = 40;
 const LOCAL_SAVE_KEY = "openpack_save";
+
+interface FrameHistory {
+  undo: string[];
+  redo: string[];
+}
+
+interface HistorySnapshot {
+  scope: "frame" | "layers" | "sheet";
+  layers: Layer[];
+}
+
+function historyKey(textureId: string, frameIndex: number): string {
+  return JSON.stringify([textureId, frameIndex]);
+}
 
 export interface TextureItem {
   id: string;
@@ -81,11 +95,22 @@ const definePackStore = defineStore("pack", {
     layers: [
       { id: "layer-0", name: "Layer 1", visible: true, data: initGrid(16) },
     ] as Layer[],
-    historyStack: [] as string[],
-    redoStack: [] as string[],
+    frameHistories: new Map<string, FrameHistory>(),
   }),
 
   getters: {
+    activeHistoryKey(state): string {
+      // Playback sequences can repeat a physical frame or visit cells out of order.
+      return historyKey(state.activeItemId, this.activeAnimation?.frames[state.activeFrameIndex]?.index ?? 0);
+    },
+    historyStack(state): string[] {
+      return state.frameHistories.get(this.activeHistoryKey)?.undo ?? [];
+    },
+    redoStack(state): string[] {
+      return state.frameHistories.get(this.activeHistoryKey)?.redo ?? [];
+    },
+    canUndo(): boolean { return this.historyStack.length > 0; },
+    canRedo(): boolean { return this.redoStack.length > 0; },
     activeNumberedGroup(state) {
       for (const category of state.categories) {
         const group = groupNumberedTextures(category.items)
@@ -221,8 +246,7 @@ const definePackStore = defineStore("pack", {
         this.height = height;
         this.activeLayerIndex = 0;
         this.activeFrameIndex = 0;
-        this.historyStack = [];
-        this.redoStack = [];
+        this.clearTextureHistory(itemId);
         this.clearSelection();
         item.edited = false;
         delete item.savedLayers;
@@ -381,10 +405,9 @@ const definePackStore = defineStore("pack", {
           height: project.layers[0].data.length,
           pendingItemId: "",
           selectionError: "",
-          historyStack: [],
-          redoStack: [],
           persistenceError: "",
         });
+        this.frameHistories.clear();
         return true;
       } catch (error) {
         this.persistenceError = `Unable to restore project locally: ${error instanceof Error ? error.message : String(error)}`;
@@ -420,7 +443,9 @@ const definePackStore = defineStore("pack", {
       if (newWidth === this.frameWidth && newHeight === this.frameHeight) {
         return;
       }
-      this.saveHistorySnapshot();
+      this.saveHistorySnapshot("sheet");
+      // Other frames' pixel snapshots no longer match the shared sheet geometry.
+      this.clearTextureHistory(this.activeItemId, this.activeHistoryKey);
       this.layers = layers;
       this.width = newWidth * (animation?.columns ?? 1);
       this.height = newHeight * (animation?.rows ?? 1);
@@ -430,48 +455,95 @@ const definePackStore = defineStore("pack", {
     },
 
     // Capture before mutation: the current state becomes the redo target on undo.
-    saveHistorySnapshot() {
-      this.historyStack.push(JSON.stringify(this.layers));
-      this.redoStack = [];
-      if (this.historyStack.length > HISTORY_LIMIT) {
-        this.historyStack.shift();
+    saveHistorySnapshot(scope: HistorySnapshot["scope"] = "frame") {
+      let history = this.frameHistories.get(this.activeHistoryKey);
+      if (!history) {
+        history = { undo: [], redo: [] };
+        this.frameHistories.set(this.activeHistoryKey, history);
+      }
+      history.undo.push(this.captureHistorySnapshot(scope));
+      history.redo.length = 0;
+      if (history.undo.length > HISTORY_LIMIT) history.undo.shift();
+    },
+
+    clearTextureHistory(textureId: string, exceptKey?: string) {
+      for (const key of this.frameHistories.keys()) {
+        const [id]: [string, number] = JSON.parse(key);
+        if (id === textureId && key !== exceptKey) this.frameHistories.delete(key);
       }
     },
 
+    captureHistorySnapshot(scope: HistorySnapshot["scope"]): string {
+      const snapshot: HistorySnapshot = {
+        scope,
+        layers: scope === "frame" && this.activeAnimation
+          ? frameLayers(toRaw(this.layers), this.frameRect)
+          : this.layers,
+      };
+      return JSON.stringify(snapshot);
+    },
+
+    restoreHistorySnapshot(snapshot: HistorySnapshot) {
+      if (snapshot.scope === "frame" && this.activeAnimation) {
+        // Layers are sheet-wide; pixel undo must not replace neighboring cells
+        // or roll back subsequent shared layer settings.
+        const framesById = new Map(snapshot.layers.map((layer) => [layer.id, layer]));
+        this.layers = this.layers.map((layer) => {
+          const frame = framesById.get(layer.id);
+          const data = layer.data.map((row) => [...row]);
+          if (frame) writeFrame(data, this.frameRect, frame.data);
+          return { ...layer, data };
+        });
+      } else if (snapshot.scope === "layers" && this.activeAnimation) {
+        const currentById = new Map(this.layers.map((layer) => [layer.id, layer]));
+        this.layers = snapshot.layers.map((layer) => ({
+          ...layer,
+          data: (currentById.get(layer.id)?.data ?? layer.data).map((row) => [...row]),
+        }));
+      } else {
+        const dimensionsChanged = this.width !== snapshot.layers[0].data[0].length ||
+          this.height !== snapshot.layers[0].data.length;
+        if (dimensionsChanged) this.clearTextureHistory(this.activeItemId, this.activeHistoryKey);
+        this.layers = snapshot.layers;
+        this.width = snapshot.layers[0].data[0].length;
+        this.height = snapshot.layers[0].data.length;
+      }
+      this.activeLayerIndex = Math.max(0, Math.min(this.activeLayerIndex, this.layers.length - 1));
+      this.clearSelection();
+      this.renderRevision += 1;
+      if (this.activeItemId) this.markItemEdited(this.activeItemId);
+    },
+
     undo() {
+      if (this.pendingItemId) return;
       const snapshot = this.historyStack.at(-1);
       if (snapshot === undefined) {
         return;
       }
 
-      const layers: Layer[] = JSON.parse(snapshot);
-      this.redoStack.push(JSON.stringify(this.layers));
+      const parsed: HistorySnapshot = JSON.parse(snapshot);
+      this.redoStack.push(this.captureHistorySnapshot(parsed.scope));
       if (this.redoStack.length > HISTORY_LIMIT) {
         this.redoStack.shift();
       }
       this.historyStack.pop();
-      this.layers = layers;
-      this.width = layers[0]?.data[0]?.length ?? 16;
-      this.height = layers[0]?.data.length ?? 16;
-      this.activeLayerIndex = Math.max(0, Math.min(this.activeLayerIndex, layers.length - 1));
+      this.restoreHistorySnapshot(parsed);
     },
 
     redo() {
+      if (this.pendingItemId) return;
       const snapshot = this.redoStack.at(-1);
       if (snapshot === undefined) {
         return;
       }
 
-      const layers: Layer[] = JSON.parse(snapshot);
-      this.historyStack.push(JSON.stringify(this.layers));
+      const parsed: HistorySnapshot = JSON.parse(snapshot);
+      this.historyStack.push(this.captureHistorySnapshot(parsed.scope));
       if (this.historyStack.length > HISTORY_LIMIT) {
         this.historyStack.shift();
       }
       this.redoStack.pop();
-      this.layers = layers;
-      this.width = layers[0]?.data[0]?.length ?? 16;
-      this.height = layers[0]?.data.length ?? 16;
-      this.activeLayerIndex = Math.max(0, Math.min(this.activeLayerIndex, layers.length - 1));
+      this.restoreHistorySnapshot(parsed);
     },
 
     addLayer() {
@@ -481,7 +553,7 @@ const definePackStore = defineStore("pack", {
         visible: true,
         data: Array.from({ length: this.height }, () => Array<null>(this.width).fill(null)),
       };
-      this.saveHistorySnapshot();
+      this.saveHistorySnapshot("layers");
       this.layers.push(layer);
       this.activeLayerIndex = this.layers.length - 1;
       if (this.activeItemId) {
@@ -496,7 +568,7 @@ const definePackStore = defineStore("pack", {
       if (this.layers.length === 1) {
         return;
       }
-      this.saveHistorySnapshot();
+      this.saveHistorySnapshot("layers");
       this.layers.splice(index, 1);
       if (index < this.activeLayerIndex) {
         this.activeLayerIndex -= 1;
@@ -517,7 +589,7 @@ const definePackStore = defineStore("pack", {
         return;
       }
       const activeId = this.layers[this.activeLayerIndex].id;
-      this.saveHistorySnapshot();
+      this.saveHistorySnapshot("layers");
       const [layer] = this.layers.splice(fromIndex, 1);
       this.layers.splice(toIndex, 0, layer);
       this.activeLayerIndex = this.layers.findIndex(({ id }) => id === activeId);
@@ -530,7 +602,7 @@ const definePackStore = defineStore("pack", {
       if (!Number.isInteger(index) || index < 0 || index >= this.layers.length) {
         throw new RangeError("Layer index is out of bounds.");
       }
-      this.saveHistorySnapshot();
+      this.saveHistorySnapshot("layers");
       this.layers[index].visible = !this.layers[index].visible;
       if (this.activeItemId) {
         this.markItemEdited(this.activeItemId);
@@ -545,7 +617,7 @@ const definePackStore = defineStore("pack", {
         throw new RangeError("Layer opacity must be between 0 and 1.");
       }
       if ((this.layers[index].opacity ?? 1) === opacity) return;
-      if (saveHistory) this.saveHistorySnapshot();
+      if (saveHistory) this.saveHistorySnapshot("layers");
       this.layers[index].opacity = opacity;
       if (this.activeItemId) this.markItemEdited(this.activeItemId);
     },
@@ -561,8 +633,7 @@ const definePackStore = defineStore("pack", {
       this.height = 16;
       this.activeLayerIndex = 0;
       this.activeFrameIndex = 0;
-      this.historyStack = [];
-      this.redoStack = [];
+      this.frameHistories.clear();
       this.importedPackId = null;
       this.categories = sortTextures(filePaths).map(({ category, files }) => ({
         id: getCategoryId(category),
@@ -640,8 +711,6 @@ const definePackStore = defineStore("pack", {
         this.height = this.layers[0]?.data.length ?? 16;
         this.activeLayerIndex = 0;
         this.activeFrameIndex = 0;
-        this.historyStack = [];
-        this.redoStack = [];
       } catch (error) {
         if (requestId !== this.selectionRequestId) {
           return;

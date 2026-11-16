@@ -397,27 +397,27 @@ describe("usePackStore", () => {
     expect(store.layers[0].data[0][0]).toBe("#abcdef");
   });
 
-  it("keeps exactly the 30 most recent steps through undo and redo", () => {
+  it("keeps exactly the 40 most recent steps through undo and redo", () => {
     const store = usePackStore();
-    for (let step = 0; step < 35; step += 1) {
+    for (let step = 0; step < 45; step += 1) {
       store.saveHistorySnapshot();
       store.layers[0].name = `Step ${step + 1}`;
     }
-    expect(store.historyStack).toHaveLength(30);
-    for (let step = 0; step < 30; step += 1) {
+    expect(store.historyStack).toHaveLength(40);
+    for (let step = 0; step < 40; step += 1) {
       store.undo();
     }
     expect(store.layers[0].name).toBe("Step 5");
-    expect(store.redoStack).toHaveLength(30);
+    expect(store.redoStack).toHaveLength(40);
     store.undo();
     expect(store.layers[0].name).toBe("Step 5");
-    for (let step = 0; step < 30; step += 1) {
+    for (let step = 0; step < 40; step += 1) {
       store.redo();
     }
-    expect(store.layers[0].name).toBe("Step 35");
-    expect(store.historyStack).toHaveLength(30);
+    expect(store.layers[0].name).toBe("Step 45");
+    expect(store.historyStack).toHaveLength(40);
     store.redo();
-    expect(store.layers[0].name).toBe("Step 35");
+    expect(store.layers[0].name).toBe("Step 45");
   });
 
   it("does nothing when history is empty", () => {

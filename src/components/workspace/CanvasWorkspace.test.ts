@@ -222,7 +222,7 @@ describe("CanvasWorkspace", () => {
     it("does not commit shape previews into another layer or hidden layers", async () => {
       const store = usePackStore();
       store.addLayer();
-      store.historyStack = [];
+      store.historyStack.length = 0;
       store.activeTool = "line";
       const wrapper = mount(CanvasWorkspace, { global: { plugins: [pinia] } });
       const canvas = wrapper.get("canvas");
@@ -244,7 +244,8 @@ describe("CanvasWorkspace", () => {
       const store = usePackStore();
       store.activeTool = "line";
       store.layers[0].data[0][0] = "#ffffff";
-      store.redoStack = [JSON.stringify(store.layers)];
+      store.saveHistorySnapshot();
+      store.undo();
       const wrapper = mount(CanvasWorkspace, { global: { plugins: [pinia] } });
       const canvas = wrapper.get("canvas");
       await canvas.trigger("mousedown", { button: 0, clientX: 1, clientY: 1 });
@@ -256,7 +257,7 @@ describe("CanvasWorkspace", () => {
     it("cancels a preview safely when its active layer is deleted", async () => {
       const store = usePackStore();
       store.addLayer();
-      store.historyStack = [];
+      store.historyStack.length = 0;
       store.activeTool = "line";
       const wrapper = mount(CanvasWorkspace, { global: { plugins: [pinia] } });
       await wrapper.get("canvas").trigger("mousedown", { button: 0, clientX: 1, clientY: 1 });
@@ -564,7 +565,7 @@ describe("CanvasWorkspace", () => {
     store.symmetryHorizontal = true;
     store.activeColor = "#abcdef40";
     store.activeTool = "fill-all";
-    store.historyStack = [];
+    store.historyStack.length = 0;
     const wrapper = mount(CanvasWorkspace, { global: { plugins: [pinia] } });
     const canvas = wrapper.get("canvas");
     await canvas.trigger("mousedown", { button: 0, clientX: 1, clientY: 1 });
@@ -588,7 +589,8 @@ describe("CanvasWorkspace", () => {
     const store = usePackStore();
     store.activeTool = "fill-all";
     store.layers[0].data[0][0] = store.activeColor;
-    store.redoStack = [JSON.stringify(store.layers)];
+    store.saveHistorySnapshot();
+    store.undo();
     const wrapper = mount(CanvasWorkspace, { global: { plugins: [pinia] } });
     const canvas = wrapper.get("canvas");
     await canvas.trigger("mousedown", { button: 0, clientX: 1, clientY: 1 });

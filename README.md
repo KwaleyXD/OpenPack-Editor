@@ -99,8 +99,17 @@ expandable frame groups, ordered by their numeric suffix. They remain separate
 textures: selecting a frame edits that PNG, and exports retain the original
 filenames. Onion skin shows neighboring frames, including saved edits. Resizing
 affects only the selected numbered frame; neighboring frames must have matching
-dimensions for onion skinning. Frame switches reset the selected texture's undo
-history, as with other separate textures.
+dimensions for onion skinning.
+
+Undo/redo history stays independent for each texture and physical sprite-sheet
+frame, including numbered item frames, when switching assets or frames. Each
+frame retains up to 40 undo steps during the current session; a new edit clears
+only that frame's redo steps. Repeated playback entries for the same physical
+cell share its history. Layer structure, visibility, opacity, and sprite-sheet
+resizing remain sheet-wide operations. Resizing (or undoing a resize) clears
+other frames' histories for that sheet because their pixel dimensions change.
+Project replacement/reload clears all session history; resetting a texture
+clears all its frame histories.
 
 To restore an edited texture, select it and choose **Reset texture to default**
 in the right-hand preview panel. Confirming discards its edits and layers,

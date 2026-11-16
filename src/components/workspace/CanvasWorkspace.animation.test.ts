@@ -94,6 +94,38 @@ describe("animation frame editing", () => {
     expect(draws.some(({ color, alpha }) => color === colors[0] && alpha === 0.15)).toBe(true);
   });
 
+  it("scopes keyboard undo/redo to the selected frame and redraws canvas and preview", async () => {
+    const store = usePackStore();
+    mount(CanvasWorkspace);
+    mount(TexturePreview);
+    for (const index of [0, 1]) {
+      store.selectFrame(index);
+      store.saveHistorySnapshot();
+      store.layers[0].data[store.frameRect.y][0] = "#abcdef";
+    }
+    store.selectFrame(0);
+    await nextTick();
+    draws.length = 0;
+    vi.mocked(context.clearRect).mockClear();
+    const revision = store.renderRevision;
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true }));
+    await nextTick();
+    expect(store.layers[0].data[0][0]).toBe(colors[0]);
+    expect(store.layers[0].data[16][0]).toBe("#abcdef");
+    expect(store.renderRevision).toBeGreaterThan(revision);
+    expect(context.clearRect).toHaveBeenCalledTimes(2);
+    expect(draws.some(({ color }) => color === colors[0])).toBe(true);
+    draws.length = 0;
+    vi.mocked(context.clearRect).mockClear();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "y", ctrlKey: true }));
+    await nextTick();
+    expect(store.layers[0].data[0][0]).toBe("#abcdef");
+    expect(context.clearRect).toHaveBeenCalledTimes(2);
+    expect(draws.some(({ color }) => color === "#abcdef")).toBe(true);
+    store.selectFrame(1);
+    expect([store.canUndo, store.canRedo]).toEqual([true, false]);
+  });
+
   it("renders numbered neighboring files and uses their saved edits as onion skins", async () => {
     const store = usePackStore();
     vi.mocked(parsePngToGrid).mockImplementation(async (url, width, height = width) => {
