@@ -23,7 +23,7 @@ using the Ports tab.
 
 For most users, downloading the portable Windows `.exe` from
 [Releases](https://github.com/KwaleyXD/OpenPack-Editor/releases/latest) is
-recommended. The latest release is **v0.1.4**.
+recommended. The latest release is **v0.1.5**.
 
 To build or run the desktop app from source:
 
