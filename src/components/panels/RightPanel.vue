@@ -6,6 +6,8 @@ import ColorPickerPanel from "./ColorPickerPanel.vue";
 import TexturePreview from "./TexturePreview.vue";
 import ModalDialog from "../modals/ModalDialog.vue";
 import PanelResizer from "../layout/PanelResizer.vue";
+import { DEFAULT_TEXTURE_BY_PATH } from "../../logic/assetManifest";
+import { getTexturePath } from "../../logic/texturePaths";
 
 const store = usePackStore();
 const previewExpanded = ref(false);
@@ -13,9 +15,23 @@ const previewHeight = ref(200);
 const layersHeight = ref(160);
 const activeItem = computed(() => store.categories.flatMap(({ items }) => items)
   .find(({ id }) => id === store.activeItemId));
+const hasCustomDimensions = computed(() => {
+  const item = activeItem.value;
+  if (!item) return false;
+  const path = getTexturePath(item.filePath);
+  const source = DEFAULT_TEXTURE_BY_PATH.get(`${path.categoryPath}/${path.id}.png`);
+  const width = store.importedPackId ? item.sourceWidth : source?.width;
+  const height = store.importedPackId ? item.sourceHeight : source?.height;
+  return width !== undefined && height !== undefined &&
+    (store.width !== width || store.height !== height);
+});
+const canReset = computed(() =>
+  !!activeItem.value && !store.pendingItemId &&
+  (activeItem.value.edited || hasCustomDimensions.value));
 const resetItem = ref<{ id: string; name: string; animated: boolean; importedPackId: string | null } | null>(null);
 const resetting = ref(false);
 const resetError = ref("");
+const resetStatus = ref("");
 let opacityEditLayer: string | null = null;
 
 function updateOpacity(index: number, event: Event) {
@@ -31,7 +47,7 @@ function finishOpacityEdit() {
 }
 
 function openReset() {
-  if (!activeItem.value || !activeItem.value.edited || store.pendingItemId) return;
+  if (!activeItem.value || !canReset.value) return;
   resetItem.value = {
     id: activeItem.value.id,
     name: activeItem.value.name,
@@ -39,6 +55,7 @@ function openReset() {
     importedPackId: store.importedPackId,
   };
   resetError.value = "";
+  resetStatus.value = "";
 }
 
 function closeReset() {
@@ -51,7 +68,12 @@ async function resetTexture() {
   resetError.value = "";
   try {
     const success = await store.resetActiveTexture(resetItem.value.id);
-    if (success) resetItem.value = null;
+    if (success) {
+      resetStatus.value = resetItem.value.importedPackId
+        ? "Texture reset to imported original — Undo (Ctrl+Z)."
+        : "Texture reset to default — Undo (Ctrl+Z).";
+      resetItem.value = null;
+    }
     else resetError.value = "Reset was cancelled because the selected texture changed.";
   } catch (error) {
     resetError.value = error instanceof Error ? error.message : String(error);
@@ -61,6 +83,7 @@ async function resetTexture() {
 }
 
 watch([() => store.activeItemId, () => store.importedPackId], ([id, packId]) => {
+  resetStatus.value = "";
   if (resetItem.value &&
     (resetItem.value.id !== id || resetItem.value.importedPackId !== packId) &&
     !resetting.value) resetItem.value = null;
@@ -104,7 +127,8 @@ const tools: ReadonlyArray<{ id: DrawingTool; name: string; path: string }> = [
       <p v-else-if="store.activeNumberedGroup" class="text-[10px] text-zinc-400">
         Frame {{ store.activeNumberedGroup.frames.findIndex((item) => item.id === store.activeItemId) + 1 }} / {{ store.activeNumberedGroup.frames.length }}
       </p>
-      <button type="button" :disabled="!activeItem?.edited || !!store.pendingItemId"
+      <p v-if="resetStatus" role="status" class="w-full text-center text-xs text-zinc-300">{{ resetStatus }}</p>
+      <button type="button" :disabled="!canReset"
         class="w-full rounded border border-zinc-600 p-1 text-xs hover:bg-zinc-700 disabled:opacity-40"
         @click="openReset">{{ store.importedPackId ? 'Reset texture to imported original' : 'Reset texture to default' }}</button>
     </section>
@@ -112,7 +136,7 @@ const tools: ReadonlyArray<{ id: DrawingTool; name: string; path: string }> = [
       <div class="space-y-4">
         <p class="text-sm">Restore {{ resetItem.name }} to its {{ resetItem.importedPackId ? 'imported original' : 'bundled Minecraft default' }}?</p>
         <p class="text-sm text-amber-300">
-          This discards all edits and layers for this texture, restores its original dimensions, and clears its undo history. This cannot be undone.
+          This replaces the current edits and layers with the original texture and restores its original dimensions. You can undo this action with Ctrl+Z (or Undo).
           <span v-if="resetItem.animated"> All frames of this sprite sheet will be reset.</span>
         </p>
         <p v-if="resetError" role="alert" class="text-sm text-red-400">{{ resetError }}</p>
