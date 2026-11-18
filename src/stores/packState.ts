@@ -23,10 +23,15 @@ interface FrameHistory {
   redo: string[];
 }
 
-interface HistorySnapshot {
+type HistorySnapshot = {
   scope: "frame" | "layers" | "sheet";
   layers: Layer[];
-}
+} | {
+  scope: "texture";
+  layers: Layer[];
+  edited: boolean;
+  activeLayerIndex: number;
+};
 
 function historyKey(textureId: string, frameIndex: number): string {
   return JSON.stringify([textureId, frameIndex]);
@@ -208,7 +213,8 @@ const definePackStore = defineStore("pack", {
         throw new Error("Select the texture to reset and wait for it to finish loading.");
       }
       const item = this.categories.flatMap(({ items }) => items).find(({ id }) => id === itemId);
-      if (!item?.edited) throw new Error("The selected texture has no edits to reset.");
+      if (!item) throw new Error("The selected texture does not exist.");
+      if (!item.edited) return false;
       const importedPackId = this.importedPackId;
       const { id, categoryPath } = getTexturePath(item.filePath);
       const texture = DEFAULT_TEXTURE_BY_PATH.get(`${categoryPath}/${id}.png`);
@@ -241,12 +247,15 @@ const definePackStore = defineStore("pack", {
           importedPackId ? item.metadata ?? null : undefined,
           item.sourceWidth, item.sourceHeight,
         );
+        // Reset returns to the first frame; keep its sheet-wide undo entry
+        // reachable there and discard other frames' now-stale pixel histories.
+        this.activeFrameIndex = 0;
+        this.saveHistorySnapshot("texture");
+        this.clearTextureHistory(itemId, this.activeHistoryKey);
         this.layers = [{ id: "layer-0", name: this.importedPackId ? "Imported original" : "Vanilla Base", visible: true, data }];
         this.width = width;
         this.height = height;
         this.activeLayerIndex = 0;
-        this.activeFrameIndex = 0;
-        this.clearTextureHistory(itemId);
         this.clearSelection();
         item.edited = false;
         delete item.savedLayers;
@@ -474,6 +483,17 @@ const definePackStore = defineStore("pack", {
     },
 
     captureHistorySnapshot(scope: HistorySnapshot["scope"]): string {
+      if (scope === "texture") {
+        const item = this.categories.flatMap(({ items }) => items).find(({ id }) => id === this.activeItemId);
+        if (!item) throw new Error("The selected texture does not exist.");
+        const snapshot: HistorySnapshot = {
+          scope,
+          layers: this.layers,
+          edited: item.edited,
+          activeLayerIndex: this.activeLayerIndex,
+        };
+        return JSON.stringify(snapshot);
+      }
       const snapshot: HistorySnapshot = {
         scope,
         layers: scope === "frame" && this.activeAnimation
@@ -503,15 +523,25 @@ const definePackStore = defineStore("pack", {
       } else {
         const dimensionsChanged = this.width !== snapshot.layers[0].data[0].length ||
           this.height !== snapshot.layers[0].data.length;
-        if (dimensionsChanged) this.clearTextureHistory(this.activeItemId, this.activeHistoryKey);
+        if (dimensionsChanged || snapshot.scope === "texture") {
+          this.clearTextureHistory(this.activeItemId, this.activeHistoryKey);
+        }
         this.layers = snapshot.layers;
         this.width = snapshot.layers[0].data[0].length;
         this.height = snapshot.layers[0].data.length;
       }
       this.activeLayerIndex = Math.max(0, Math.min(this.activeLayerIndex, this.layers.length - 1));
+      if (snapshot.scope === "texture") this.activeLayerIndex = snapshot.activeLayerIndex;
       this.clearSelection();
       this.renderRevision += 1;
-      if (this.activeItemId) this.markItemEdited(this.activeItemId);
+      if (snapshot.scope === "texture") {
+        const item = this.categories.flatMap(({ items }) => items).find(({ id }) => id === this.activeItemId);
+        if (!item) throw new Error("The selected texture does not exist.");
+        item.edited = snapshot.edited;
+        delete item.savedLayers;
+      } else if (this.activeItemId) {
+        this.markItemEdited(this.activeItemId);
+      }
     },
 
     undo() {

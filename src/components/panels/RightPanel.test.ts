@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import RightPanel from "./RightPanel.vue";
 import { usePackStore } from "../../stores/packState";
 import { parsePngToGrid } from "../../engine/imageLoader";
+import CanvasWorkspace from "../workspace/CanvasWorkspace.vue";
 
 vi.mock("../../engine/imageLoader", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../engine/imageLoader")>();
@@ -80,7 +81,8 @@ describe("RightPanel", () => {
     const reset = wrapper.findAll("button").find((button) => button.text() === "Reset texture to default")!;
     await reset.trigger("click");
     expect(wrapper.get("dialog").text()).toContain("stone.png");
-    expect(wrapper.get("dialog").text()).toContain("cannot be undone");
+    expect(wrapper.get("dialog").text()).toContain("You can undo this action with Ctrl+Z (or Undo)");
+    expect(wrapper.get("dialog").text()).not.toContain("cannot be undone");
     await wrapper.get("dialog").findAll("button").find((button) => button.text() === "Cancel")!.trigger("click");
     expect(store.getEditedItems()).toHaveLength(1);
     await reset.trigger("click");
@@ -89,6 +91,56 @@ describe("RightPanel", () => {
     expect(wrapper.find("dialog").exists()).toBe(false);
     expect(store.getEditedItems()).toEqual([]);
     expect(reset.attributes("disabled")).toBeDefined();
+    expect(wrapper.get('[role="status"]').text()).toBe("Texture reset to default — Undo (Ctrl+Z).");
+  });
+
+  it("disables reset for a clean texture and enables it for custom dimensions", async () => {
+    const { store, wrapper } = mountPanel();
+    store.loadTextures(["block/stone.png"]);
+    await store.selectItem("block/stone.png");
+    const reset = wrapper.findAll("button").find((button) => button.text() === "Reset texture to default")!;
+    expect(reset.attributes("disabled")).toBeDefined();
+    store.width = 32;
+    store.height = 32;
+    await wrapper.vm.$nextTick();
+    expect(reset.attributes("disabled")).toBeUndefined();
+    store.width = 16;
+    store.height = 16;
+    await wrapper.vm.$nextTick();
+    expect(reset.attributes("disabled")).toBeDefined();
+  });
+
+  it("immediately syncs the canvas, layers, and preview when a UI reset is undone", async () => {
+    const pinia = createPinia();
+    const store = usePackStore(pinia);
+    const panel = mount(RightPanel, { global: { plugins: [pinia] } });
+    mount(CanvasWorkspace, { global: { plugins: [pinia] } });
+    store.loadTextures(["block/stone.png"]);
+    await store.selectItem("block/stone.png");
+    store.addLayer();
+    store.layers[0].data[0][0] = "#abcdef";
+    store.layers[0].opacity = 0.4;
+    store.layers[0].visible = false;
+    store.activeLayerIndex = 1;
+    await panel.vm.$nextTick();
+    const reset = panel.findAll("button").find((button) => button.text() === "Reset texture to default")!;
+    await reset.trigger("click");
+    await panel.get("dialog").findAll("button").find((button) => button.text() === "Reset texture")!.trigger("click");
+    await flushPromises();
+    expect(store.layers).toHaveLength(1);
+    expect(panel.findAll('section[aria-label="Layers"] li')).toHaveLength(1);
+
+    vi.mocked(context.clearRect).mockClear();
+    vi.mocked(context.fillRect).mockClear();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true }));
+    await panel.vm.$nextTick();
+    expect(store.layers).toHaveLength(2);
+    expect(panel.findAll('section[aria-label="Layers"] li')).toHaveLength(2);
+    expect(panel.get<HTMLInputElement>('input[aria-label="Opacity of Vanilla Base"]').element.value).toBe("40");
+    expect(store.layers[0]).toMatchObject({ visible: false, opacity: 0.4 });
+    expect(store.layers[0].data[0][0]).toBe("#abcdef");
+    expect(context.clearRect).toHaveBeenCalledTimes(2);
+    expect(context.fillRect).not.toHaveBeenCalledWith(0, 0, 16, 16);
   });
 
   it("explains that resetting an animated sprite sheet affects all its frames", async () => {
