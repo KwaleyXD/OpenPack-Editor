@@ -173,11 +173,9 @@ watch(() => [packStore.activeItemId, packStore.onionSkinRange, packStore.categor
         return [{ id: "layer-0", name: "Vanilla Base", visible: true, data }];
       }));
       if (cancelled) return;
-      if (frames.some((layers) => layers[0].data.length !== packStore.frameHeight ||
-        layers[0].data[0].length !== packStore.frameWidth)) {
-        throw new Error("Neighboring frames must have the same dimensions for onion skinning.");
-      }
-      numberedOnionFrames.value = frames;
+      numberedOnionFrames.value = frames.filter((layers) =>
+        layers[0].data.length === packStore.frameHeight &&
+        layers[0].data[0].length === packStore.frameWidth);
     } catch (error) {
       if (!cancelled) onionError.value = `Unable to show onion skin: ${error instanceof Error ? error.message : String(error)}`;
     }

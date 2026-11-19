@@ -4,7 +4,7 @@ import { getCategoryId, sortTextures } from "../logic/textureSorter";
 import { DEFAULT_TEXTURE_PATHS, DEFAULT_TEXTURE_BY_PATH, getTextureAnimation } from "../logic/assetManifest";
 import { getTexturePath } from "../logic/texturePaths";
 import { initGrid, type Layer, type PixelColor } from "../engine/canvasEngine";
-import { resizeLayer, type CanvasAnchor } from "../logic/canvasResize";
+import { CANVAS_ANCHORS, resizeLayer, resizeLayerNearestNeighbor, type CanvasAnchor } from "../logic/canvasResize";
 import type { EditedTexture } from "../engine/exportEngine";
 import type { DrawingTool, ShadeMode } from "../logic/toolLogic";
 import { parsePngToGrid } from "../engine/imageLoader";
@@ -30,6 +30,10 @@ type HistorySnapshot = {
   scope: "texture";
   layers: Layer[];
   edited: boolean;
+  activeLayerIndex: number;
+} | {
+  scope: "group";
+  frames: Array<{ id: string; layers?: Layer[]; edited: boolean }>;
   activeLayerIndex: number;
 };
 
@@ -428,7 +432,13 @@ const definePackStore = defineStore("pack", {
       this.resizeCanvasAdvanced(newSize, newSize, "center", true);
     },
 
-    resizeCanvasAdvanced(newWidth: number, newHeight: number, anchor: CanvasAnchor, resizeContent: boolean) {
+    resizeCanvasAdvanced(
+      newWidth: number, newHeight: number, anchor: CanvasAnchor, resizeContent: boolean,
+      applyToGroup = false,
+    ): void | Promise<void> {
+      if (applyToGroup && this.activeNumberedGroup) {
+        return this.resizeFrameGroup(newWidth, newHeight, anchor, resizeContent);
+      }
       const animation = this.activeAnimation;
       const layers = this.layers.map((layer) => {
         if (!animation) return { ...layer, data: resizeLayer(layer.data, newWidth, newHeight, anchor, resizeContent) };
@@ -463,6 +473,106 @@ const definePackStore = defineStore("pack", {
       }
     },
 
+    async resizeFrameGroup(
+      newWidth: number, newHeight: number, anchor: CanvasAnchor, resizeContent: boolean,
+    ): Promise<void> {
+      if (!this.activeNumberedGroup) throw new Error("The selected texture is not part of a numbered frame group.");
+      if (this.pendingItemId) throw new Error("Wait for the active texture to finish loading before resizing its group.");
+      if (!Number.isSafeInteger(newWidth) || newWidth <= 0 ||
+        !Number.isSafeInteger(newHeight) || newHeight <= 0) {
+        throw new RangeError("Canvas width and height must be positive integers.");
+      }
+      if (!CANVAS_ANCHORS.includes(anchor)) {
+        throw new RangeError("Choose one of the nine canvas anchors.");
+      }
+      const importedPackId = this.importedPackId;
+      const frames = this.activeNumberedGroup.frames;
+      const requestId = ++this.selectionRequestId;
+      this.pendingItemId = this.activeItemId;
+      this.selectionError = "";
+      try {
+        const loaded = await Promise.all(frames.map(async (item) => {
+          if (item.id === this.activeItemId) return { item, layers: this.layers };
+          if (item.savedLayers) return { item, layers: item.savedLayers };
+          const { id, categoryPath } = getTexturePath(item.filePath);
+          const texture = DEFAULT_TEXTURE_BY_PATH.get(`${categoryPath}/${id}.png`);
+          const width = importedPackId ? item.sourceWidth : texture?.width ?? 16;
+          const height = importedPackId ? item.sourceHeight : texture?.height ?? 16;
+          if (!width || !height) throw new Error(`The original texture dimensions for "${item.name}" are unavailable.`);
+          const url = importedPackId
+            ? URL.createObjectURL(await getSourceTextureBlob(importedPackId, item.filePath))
+            : `/vanilla_base/${categoryPath}/${id}.png`;
+          let data;
+          try {
+            data = width === height
+              ? await parsePngToGrid(url, width)
+              : await parsePngToGrid(url, width, height);
+          } finally {
+            if (importedPackId) URL.revokeObjectURL(url);
+          }
+          return {
+            item,
+            layers: [{
+              id: "layer-0",
+              name: importedPackId ? "Imported original" : "Vanilla Base",
+              visible: true,
+              data,
+            }],
+          };
+        }));
+        if (requestId !== this.selectionRequestId) return;
+        const resized = loaded.map(({ item, layers }) => ({
+          item,
+          layers: layers.map((layer) => ({
+            ...layer,
+            data: resizeContent
+              ? resizeLayerNearestNeighbor(layer.data, newWidth, newHeight)
+              : resizeLayer(layer.data, newWidth, newHeight, anchor, false),
+          })),
+        }));
+        if (loaded.every(({ layers }) =>
+          layers.every((layer) =>
+            layer.data.length === newHeight && layer.data[0].length === newWidth))) {
+          return;
+        }
+        const snapshot: HistorySnapshot = {
+          scope: "group",
+          activeLayerIndex: this.activeLayerIndex,
+          frames: loaded.map(({ item, layers }) => ({
+            id: item.id,
+            layers,
+            edited: item.edited,
+          })),
+        };
+        for (const { item } of resized) this.clearTextureHistory(item.id);
+        for (const { item } of resized) {
+          this.frameHistories.set(historyKey(item.id, 0), {
+            undo: [JSON.stringify(snapshot)],
+            redo: [],
+          });
+        }
+        resized.forEach(({ item, layers }) => {
+          item.edited = true;
+          if (item.id === this.activeItemId) {
+            this.layers = JSON.parse(JSON.stringify(layers));
+            delete item.savedLayers;
+          } else {
+            item.savedLayers = JSON.parse(JSON.stringify(layers));
+          }
+        });
+        this.width = newWidth;
+        this.height = newHeight;
+        this.renderRevision += 1;
+      } catch (error) {
+        if (requestId === this.selectionRequestId) {
+          this.selectionError = error instanceof Error ? error.message : String(error);
+        }
+        throw error;
+      } finally {
+        if (requestId === this.selectionRequestId) this.pendingItemId = "";
+      }
+    },
+
     // Capture before mutation: the current state becomes the redo target on undo.
     saveHistorySnapshot(scope: HistorySnapshot["scope"] = "frame") {
       let history = this.frameHistories.get(this.activeHistoryKey);
@@ -483,6 +593,20 @@ const definePackStore = defineStore("pack", {
     },
 
     captureHistorySnapshot(scope: HistorySnapshot["scope"]): string {
+      if (scope === "group") {
+        const group = this.activeNumberedGroup;
+        if (!group) throw new Error("The selected texture is not part of a numbered frame group.");
+        const snapshot: HistorySnapshot = {
+          scope,
+          activeLayerIndex: this.activeLayerIndex,
+          frames: group.frames.map((item) => ({
+            id: item.id,
+            layers: item.id === this.activeItemId ? this.layers : item.savedLayers,
+            edited: item.edited,
+          })),
+        };
+        return JSON.stringify(snapshot);
+      }
       if (scope === "texture") {
         const item = this.categories.flatMap(({ items }) => items).find(({ id }) => id === this.activeItemId);
         if (!item) throw new Error("The selected texture does not exist.");
@@ -504,7 +628,24 @@ const definePackStore = defineStore("pack", {
     },
 
     restoreHistorySnapshot(snapshot: HistorySnapshot) {
-      if (snapshot.scope === "frame" && this.activeAnimation) {
+      if (snapshot.scope === "group") {
+        for (const frame of snapshot.frames) {
+          const item = this.categories.flatMap(({ items }) => items).find(({ id }) => id === frame.id);
+          if (!item) continue;
+          item.edited = frame.edited;
+          if (frame.id === this.activeItemId) {
+            if (!frame.layers) throw new Error("The active group frame is missing its pixel history.");
+            this.layers = frame.layers;
+            this.width = frame.layers[0].data[0].length;
+            this.height = frame.layers[0].data.length;
+            delete item.savedLayers;
+          } else if (frame.edited && frame.layers) {
+            item.savedLayers = frame.layers;
+          } else {
+            delete item.savedLayers;
+          }
+        }
+      } else if (snapshot.scope === "frame" && this.activeAnimation) {
         // Layers are sheet-wide; pixel undo must not replace neighboring cells
         // or roll back subsequent shared layer settings.
         const framesById = new Map(snapshot.layers.map((layer) => [layer.id, layer]));
@@ -531,10 +672,14 @@ const definePackStore = defineStore("pack", {
         this.height = snapshot.layers[0].data.length;
       }
       this.activeLayerIndex = Math.max(0, Math.min(this.activeLayerIndex, this.layers.length - 1));
-      if (snapshot.scope === "texture") this.activeLayerIndex = snapshot.activeLayerIndex;
+      if (snapshot.scope === "texture" || snapshot.scope === "group") {
+        this.activeLayerIndex = snapshot.activeLayerIndex;
+      }
       this.clearSelection();
       this.renderRevision += 1;
-      if (snapshot.scope === "texture") {
+      if (snapshot.scope === "group") {
+        // Frame states and edited flags are restored atomically above.
+      } else if (snapshot.scope === "texture") {
         const item = this.categories.flatMap(({ items }) => items).find(({ id }) => id === this.activeItemId);
         if (!item) throw new Error("The selected texture does not exist.");
         item.edited = snapshot.edited;
@@ -552,11 +697,18 @@ const definePackStore = defineStore("pack", {
       }
 
       const parsed: HistorySnapshot = JSON.parse(snapshot);
-      this.redoStack.push(this.captureHistorySnapshot(parsed.scope));
-      if (this.redoStack.length > HISTORY_LIMIT) {
-        this.redoStack.shift();
+      if (parsed.scope === "group") {
+        const current = this.captureHistorySnapshot("group");
+        for (const frame of parsed.frames) {
+          this.frameHistories.set(historyKey(frame.id, 0), { undo: [], redo: [current] });
+        }
+      } else {
+        this.redoStack.push(this.captureHistorySnapshot(parsed.scope));
+        if (this.redoStack.length > HISTORY_LIMIT) {
+          this.redoStack.shift();
+        }
+        this.historyStack.pop();
       }
-      this.historyStack.pop();
       this.restoreHistorySnapshot(parsed);
     },
 
@@ -568,11 +720,18 @@ const definePackStore = defineStore("pack", {
       }
 
       const parsed: HistorySnapshot = JSON.parse(snapshot);
-      this.historyStack.push(this.captureHistorySnapshot(parsed.scope));
-      if (this.historyStack.length > HISTORY_LIMIT) {
-        this.historyStack.shift();
+      if (parsed.scope === "group") {
+        const current = this.captureHistorySnapshot("group");
+        for (const frame of parsed.frames) {
+          this.frameHistories.set(historyKey(frame.id, 0), { undo: [current], redo: [] });
+        }
+      } else {
+        this.historyStack.push(this.captureHistorySnapshot(parsed.scope));
+        if (this.historyStack.length > HISTORY_LIMIT) {
+          this.historyStack.shift();
+        }
+        this.redoStack.pop();
       }
-      this.redoStack.pop();
       this.restoreHistorySnapshot(parsed);
     },
 

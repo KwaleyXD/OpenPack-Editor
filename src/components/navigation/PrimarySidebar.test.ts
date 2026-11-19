@@ -6,6 +6,7 @@ import { usePackStore } from "../../stores/packState";
 import { buildPackZip } from "../../engine/exportEngine";
 import { initGrid } from "../../engine/canvasEngine";
 import { importResourcePack } from "../../logic/packImporter";
+import AssetExplorer from "../explorer/AssetExplorer.vue";
 
 vi.mock("../../engine/exportEngine", () => ({
   buildPackZip: vi.fn(),
@@ -13,7 +14,8 @@ vi.mock("../../engine/exportEngine", () => ({
 }));
 vi.mock("../../logic/packImporter", () => ({ importResourcePack: vi.fn() }));
 vi.mock("../../engine/imageLoader", () => ({
-  parsePngToGrid: vi.fn(async (_url: string, size: number) => initGrid(size)),
+  parsePngToGrid: vi.fn(async (_url: string, width: number, height = width) =>
+    Array.from({ length: height }, () => Array<null>(width).fill(null))),
 }));
 enableAutoUnmount(afterEach);
 afterAll(() => {
@@ -128,6 +130,67 @@ describe("PrimarySidebar", () => {
     expect(store.layers[0].data[1][1]).toBe("#123456");
     expect(store.layers[0].data[2][2]).toBeNull();
   });
+
+  it("resizes grouped frames from the default-on modal option and refreshes their thumbnails", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+      return { canvas: this, clearRect: vi.fn(), fillRect: vi.fn() } as unknown as CanvasRenderingContext2D;
+    });
+    const pinia = createPinia();
+    const store = usePackStore(pinia);
+    store.loadTextures(["item/clock_00.png", "item/clock_01.png", "item/clock_02.png"]);
+    await store.selectItem("item/clock_00.png");
+    const sidebar = mount(PrimarySidebar, { global: { plugins: [pinia] } });
+    const explorer = mount(AssetExplorer, { global: { plugins: [pinia] } });
+    await explorer.get('input[type="search"]').setValue("clock");
+    await explorer.get('button[aria-expanded]').trigger("click");
+    await explorer.get('[aria-label="Expand frames of clock.png"]').trigger("click");
+    await sidebar.get('button[aria-label="Resize canvas"]').trigger("click");
+    const checkbox = sidebar.get<HTMLInputElement>('label input[type="checkbox"]');
+    expect(checkbox.element.checked).toBe(true);
+    expect(sidebar.text()).toContain("Resize all frames in group (3 frames)");
+    await sidebar.get('input[type="number"]').setValue("32");
+    await sidebar.get("form").trigger("submit");
+    await flushPromises();
+    const items = store.categories.flatMap(({ items }) => items);
+    expect([store.width, store.height]).toEqual([32, 32]);
+    expect(items.every(({ edited }) => edited)).toBe(true);
+    expect(items.slice(1).every(({ savedLayers }) =>
+      savedLayers?.[0].data.length === 32 && savedLayers[0].data[0].length === 32)).toBe(true);
+    const previews = explorer.get('[aria-label="Frames of clock.png"]')
+      .findAll('canvas[aria-label^="Preview of clock_"]');
+    expect(previews).toHaveLength(3);
+    expect(previews.every((preview) => preview.attributes("width") === "28" &&
+      preview.attributes("height") === "28")).toBe(true);
+  });
+
+  it("warns before a single-frame group resize and leaves neighboring frame dimensions unchanged", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const { store, wrapper } = mountSidebar();
+    store.loadTextures(["item/compass_00.png", "item/compass_01.png"]);
+    await store.selectItem("item/compass_00.png");
+    await wrapper.get('button[aria-label="Resize canvas"]').trigger("click");
+    const group = wrapper.get<HTMLInputElement>('label input[type="checkbox"]');
+    await group.setValue(false);
+    await wrapper.get('input[type="number"]').setValue("32");
+    expect(wrapper.get('[role="note"]').text()).toContain("neighboring frames to share matching dimensions");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    const neighbor = store.categories.flatMap(({ items }) => items)
+      .find(({ id }) => id === "item/compass_01.png")!;
+    expect([store.width, store.height]).toEqual([32, 32]);
+    expect(neighbor.edited).toBe(false);
+    expect(neighbor.savedLayers).toBeUndefined();
+  });
+
+  it.each(["block/stone.png", "block/lantern.png"])(
+    "hides the group resize option for non-grouped texture %s", async (itemId) => {
+      const { store, wrapper } = mountSidebar();
+      store.loadTextures([itemId]);
+      await store.selectItem(itemId);
+      await wrapper.get('button[aria-label="Resize canvas"]').trigger("click");
+      expect(wrapper.text()).not.toContain("Resize all frames in group");
+    },
+  );
 
   it("cancels resize with Cancel or Escape and reports invalid dimensions without mutations", async () => {
     const { store, wrapper } = mountSidebar();

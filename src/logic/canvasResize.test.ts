@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { CANVAS_ANCHORS, resizeLayer } from "./canvasResize";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CANVAS_ANCHORS, resizeLayer, resizeLayerNearestNeighbor } from "./canvasResize";
 import type { PixelColor } from "../engine/canvasEngine";
 
 describe("anchored canvas resizing", () => {
@@ -52,6 +52,48 @@ describe("anchored canvas resizing", () => {
     expect(resized[1][0]).toBe("#ffffff");
   });
 
+  it("uses canvas nearest-neighbor sampling without smoothing", () => {
+    let sourceImage: ImageData | null = null;
+    let sampled: ImageData | null = null;
+    const sourceContext = {
+      imageSmoothingEnabled: true,
+      createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+      putImageData: (image: ImageData) => { sourceImage = image; },
+    } as unknown as CanvasRenderingContext2D;
+    const targetContext = {
+      imageSmoothingEnabled: true,
+      clearRect: vi.fn(),
+      drawImage: (_canvas: HTMLCanvasElement, _x: number, _y: number, oldWidth: number, oldHeight: number,
+        _dx: number, _dy: number, newWidth: number, newHeight: number) => {
+        const output = new Uint8ClampedArray(newWidth * newHeight * 4);
+        for (let y = 0; y < newHeight; y++) {
+          for (let x = 0; x < newWidth; x++) {
+            const sourceX = Math.floor(x * oldWidth / newWidth);
+            const sourceY = Math.floor(y * oldHeight / newHeight);
+            const from = (sourceY * oldWidth + sourceX) * 4;
+            const to = (y * newWidth + x) * 4;
+            output.set(sourceImage!.data.subarray(from, from + 4), to);
+          }
+        }
+        sampled = { data: output } as ImageData;
+      },
+      getImageData: () => sampled!,
+    } as unknown as CanvasRenderingContext2D;
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValueOnce(sourceContext)
+      .mockReturnValueOnce(targetContext);
+    expect(resizeLayerNearestNeighbor(source, 4, 6)).toEqual([
+      ["#ff000080", "#ff000080", "#00ff00", "#00ff00"],
+      ["#ff000080", "#ff000080", "#00ff00", "#00ff00"],
+      ["#ff000080", "#ff000080", "#00ff00", "#00ff00"],
+      [null, null, "#0000ff", "#0000ff"],
+      [null, null, "#0000ff", "#0000ff"],
+      [null, null, "#0000ff", "#0000ff"],
+    ]);
+    expect(sourceContext.imageSmoothingEnabled).toBe(false);
+    expect(targetContext.imageSmoothingEnabled).toBe(false);
+  });
+
   it.each([0, -1, 0.5, NaN, Infinity])("rejects invalid dimension %s", (size) => {
     expect(() => resizeLayer(source, size, 4, "center", false)).toThrow(RangeError);
     expect(() => resizeLayer(source, 4, size, "center", true)).toThrow(RangeError);
@@ -61,5 +103,9 @@ describe("anchored canvas resizing", () => {
   it("rejects ragged or empty grids", () => {
     expect(() => resizeLayer([], 2, 2, "center", false)).toThrow("rectangular");
     expect(() => resizeLayer([[null], []], 2, 2, "center", true)).toThrow("rectangular");
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 });

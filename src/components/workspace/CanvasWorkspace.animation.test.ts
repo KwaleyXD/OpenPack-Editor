@@ -160,7 +160,7 @@ describe("animation frame editing", () => {
     expect(store.activeItemId).toBe("item/clock_00.png");
   });
 
-  it("reports mismatched numbered frame dimensions", async () => {
+  it("skips mismatched numbered neighbors without failing onion skinning", async () => {
     const store = usePackStore();
     store.loadTextures(["item/clock_00.png", "item/clock_01.png"]);
     await store.selectItem("item/clock_00.png");
@@ -168,7 +168,8 @@ describe("animation frame editing", () => {
     store.onionSkinRange = 3;
     const wrapper = mount(CanvasWorkspace);
     await flushPromises();
-    expect(wrapper.get('[role="alert"]').text()).toContain("same dimensions");
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(draws.some(({ alpha }) => alpha === 0.3)).toBe(false);
   });
 
   it("discards a stale numbered onion load after switching it off", async () => {

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { usePackStore } from "../../stores/packState";
 import { CANVAS_ANCHORS, type CanvasAnchor } from "../../logic/canvasResize";
 import ModalDialog from "./ModalDialog.vue";
+import { DEFAULT_TEXTURE_BY_PATH } from "../../logic/assetManifest";
+import { getTexturePath } from "../../logic/texturePaths";
 
 const emit = defineEmits<{ close: []; resized: [] }>();
 const store = usePackStore();
@@ -12,7 +14,26 @@ const locked = ref(true);
 let aspectRatio = store.frameWidth / store.frameHeight;
 const anchor = ref<CanvasAnchor>("center");
 const resizeContent = ref(false);
+const applyToGroup = ref(true);
+const resizing = ref(false);
 const error = ref("");
+const numberedGroup = computed(() =>
+  store.activeAnimation ? null : store.activeNumberedGroup);
+const dimensionMismatch = computed(() => {
+  if (!numberedGroup.value || applyToGroup.value ||
+    !Number.isSafeInteger(width.value) || !Number.isSafeInteger(height.value)) return false;
+  return numberedGroup.value.frames
+    .filter(({ id }) => id !== store.activeItemId)
+    .some((item) => {
+      const path = getTexturePath(item.filePath);
+      const source = DEFAULT_TEXTURE_BY_PATH.get(`${path.categoryPath}/${path.id}.png`);
+      const neighborWidth = item.savedLayers?.[0]?.data[0]?.length ??
+        (store.importedPackId ? item.sourceWidth : source?.width);
+      const neighborHeight = item.savedLayers?.[0]?.data.length ??
+        (store.importedPackId ? item.sourceHeight : source?.height);
+      return neighborWidth !== width.value || neighborHeight !== height.value;
+    });
+});
 
 function toggleLock() {
   locked.value = !locked.value;
@@ -31,13 +52,20 @@ function updateDimension(dimension: "width" | "height", event: Event) {
   else width.value = Math.max(1, Math.round(value * aspectRatio));
 }
 
-function resize() {
+async function resize() {
+  if (resizing.value) return;
+  resizing.value = true;
   try {
-    store.resizeCanvasAdvanced(width.value, height.value, anchor.value, resizeContent.value);
+    await store.resizeCanvasAdvanced(
+      width.value, height.value, anchor.value, resizeContent.value,
+      !!numberedGroup.value && applyToGroup.value,
+    );
     emit("resized");
     emit("close");
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    resizing.value = false;
   }
 }
 </script>
@@ -58,7 +86,17 @@ function resize() {
           <input :value="height" type="number" min="1" step="1" required class="mt-1 w-full rounded border border-zinc-600 bg-zinc-800 p-2" @input="updateDimension('height', $event)" />
         </label>
       </div>
-      <p class="text-xs text-zinc-400">Use 16, 32, 64, or custom dimensions. Only the active texture is resized.</p>
+      <p class="text-xs text-zinc-400">
+        Use 16, 32, 64, or custom dimensions.
+        {{ numberedGroup ? `Resize the active frame or all ${numberedGroup.frames.length} grouped frames.` : 'Only the active texture is resized.' }}
+      </p>
+      <label v-if="numberedGroup" class="flex items-center gap-2 text-sm">
+        <input v-model="applyToGroup" type="checkbox" />
+        Resize all frames in group ({{ numberedGroup.frames.length }} frames)
+      </label>
+      <p v-if="dimensionMismatch" role="note" class="text-xs text-amber-300">
+        Onion skinning requires neighboring frames to share matching dimensions.
+      </p>
       <p v-if="store.activeAnimation" class="text-xs text-zinc-400">These are frame dimensions. All frames are resized together, preserving their playback order and timing.</p>
       <fieldset :disabled="resizeContent">
         <legend class="mb-2 text-sm">Anchor point</legend>
@@ -83,7 +121,9 @@ function resize() {
       <p v-if="error" role="alert" class="text-sm text-red-400">{{ error }}</p>
       <footer class="flex justify-end gap-2">
         <button type="button" class="rounded px-3 py-2 hover:bg-zinc-700" @click="emit('close')">Cancel</button>
-        <button type="submit" class="rounded bg-sky-700 px-3 py-2 hover:bg-sky-600">Resize</button>
+        <button type="submit" :disabled="resizing" class="rounded bg-sky-700 px-3 py-2 hover:bg-sky-600 disabled:opacity-50">
+          {{ resizing ? 'Resizing...' : 'Resize' }}
+        </button>
       </footer>
     </form>
   </ModalDialog>

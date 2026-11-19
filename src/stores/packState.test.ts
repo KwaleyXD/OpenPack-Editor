@@ -27,6 +27,7 @@ describe("usePackStore", () => {
   afterEach(() => {
     usePackStore().$dispose();
     localStorage.clear();
+    vi.restoreAllMocks();
   });
 
   it("starts with empty categories and default editor state", () => {
@@ -89,6 +90,61 @@ describe("usePackStore", () => {
     await store.selectItem("block/dirt.png");
     expect(store.selectionError).toBe("");
     expect(store.categories[0].items[0].savedLayers![0].data[0][0]).toBe("#123456");
+  });
+
+  it("resizes every grouped numbered frame atomically and restores the group through undo and redo", async () => {
+    const store = usePackStore();
+    const paths = ["item/clock_00.png", "item/clock_01.png", "item/clock_02.png"];
+    vi.mocked(parsePngToGrid).mockImplementation(async (url, width, height = width) =>
+      Array.from({ length: height }, (_, y) =>
+        Array.from({ length: width }, (_, x) =>
+          x === 0 && y === 0 ? (url.includes("clock_00") ? "#111111" : url.includes("clock_01") ? "#222222" : "#333333") : null)));
+    store.loadTextures(paths);
+    await store.selectItem(paths[0]);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    store.layers[0].opacity = 0.4;
+    store.layers[0].visible = false;
+    await store.resizeCanvasAdvanced(32, 24, "center", true, true);
+    const frames = store.categories.flatMap(({ items }) => items);
+    expect(frames.every(({ edited }) => edited)).toBe(true);
+    expect(frames.map(({ savedLayers }) => savedLayers?.[0].data.length)).toEqual([undefined, 24, 24]);
+    expect(frames.map(({ savedLayers }) => savedLayers?.[0].data[0].length)).toEqual([undefined, 32, 32]);
+    expect([store.width, store.height]).toEqual([32, 24]);
+    expect(store.layers[0]).toMatchObject({ visible: false, opacity: 0.4 });
+    expect(store.layers[0].data[0][0]).toBe("#111111");
+    expect(store.layers[0].data[0][15]).toBeNull();
+    expect(frames[1].savedLayers![0].data[0][0]).toBe("#222222");
+    expect(frames[2].savedLayers![0].data[0][0]).toBe("#333333");
+
+    await store.selectItem(paths[1]);
+    expect(store.canUndo).toBe(true);
+    store.undo();
+    expect(frames.every(({ edited }) => !edited)).toBe(true);
+    expect(frames.every(({ savedLayers }) => savedLayers === undefined)).toBe(true);
+    expect([store.width, store.height]).toEqual([16, 16]);
+    expect(store.layers[0].data[0][0]).toBe("#222222");
+    await store.selectItem(paths[2]);
+    expect(store.canRedo).toBe(true);
+    store.redo();
+    expect(frames.slice(0, 2).every(({ savedLayers }) => savedLayers![0].data.length === 24 &&
+      savedLayers![0].data[0].length === 32)).toBe(true);
+    expect([store.width, store.height]).toEqual([32, 24]);
+    expect(store.layers[0].data).toHaveLength(24);
+    expect(store.layers[0].data[0][0]).toBe("#333333");
+  });
+
+  it("resizes only the active numbered frame when applyToGroup is false", async () => {
+    const store = usePackStore();
+    const paths = ["item/clock_00.png", "item/clock_01.png"];
+    store.loadTextures(paths);
+    await store.selectItem(paths[0]);
+    store.resizeCanvasAdvanced(32, 24, "top-left", true, false);
+    const frames = store.categories.flatMap(({ items }) => items);
+    expect([store.width, store.height]).toEqual([32, 24]);
+    expect(frames[0].edited).toBe(true);
+    expect(frames[1].edited).toBe(false);
+    expect(frames[1].savedLayers).toBeUndefined();
+    expect(parsePngToGrid).toHaveBeenCalledTimes(1);
   });
 
   it("ignores an older load that resolves after the latest selection", async () => {
