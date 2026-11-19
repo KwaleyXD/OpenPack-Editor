@@ -43,7 +43,7 @@ describe("application startup", () => {
       .toEqual([...DEFAULT_TEXTURE_PATHS].sort());
     expect(wrapper.get("h1").text()).toBe("My Custom Pack");
     expect(wrapper.find('nav[aria-label="Project actions"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain("Swords");
+    expect(wrapper.text()).toContain("Items");
     expect(wrapper.find('canvas[aria-label="16 by 16 pixel texture editor"]').exists()).toBe(true);
     expect(wrapper.find('canvas[aria-label="Texture minimap"]').exists()).toBe(true);
   });

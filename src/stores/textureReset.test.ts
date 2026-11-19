@@ -34,7 +34,7 @@ describe("resetting a texture", () => {
     expect(store.layers[0].data[0][0]).toBe("#123456");
     expect(store.historyStack).toHaveLength(3);
     expect(store.getEditedItems().map(({ id }) => id)).toEqual(["clock_01"]);
-    expect(store.categoryProgress("misc-tools").completed).toBe(1);
+    expect(store.categoryProgress("items").completed).toBe(1);
     expect(store.saveProjectLocal()).toBe(true);
     expect(store.loadProjectLocal()).toBe(true);
     expect(store.getEditedItems().map(({ id }) => id)).toEqual(["clock_01"]);

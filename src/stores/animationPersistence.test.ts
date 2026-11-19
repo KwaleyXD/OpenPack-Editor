@@ -191,7 +191,7 @@ describe("animation persistence and category migration", () => {
     expect(restored.persistenceError).toBe("");
     expect(restored.activeFrameIndex).toBe(2);
     expect(restored.frameLayers[0].data[0][0]).toBe("#abcdef");
-    expect(restored.categories.map(({ name }) => name)).toEqual(["Decor & Storage", "Wood & Logs", "Ores"]);
+    expect(restored.categories.map(({ name }) => name)).toEqual(["Blocks", "Items"]);
     expect(restored.getEditedItems()[0]).toMatchObject({ width: 16, height: 48 });
     expect(restored.getEditedItems()[0].layers[0].data[32][0]).toBe("#abcdef");
   });

@@ -15,19 +15,16 @@ describe("imported default asset manifest", () => {
     }
   });
 
-  it("populates existing categories and dedicated folders for other Minecraft texture types", () => {
+  it("populates every deterministic Minecraft texture category", () => {
     const categories = sortTextures(DEFAULT_TEXTURE_PATHS).map(({ category }) => category);
     expect(categories).toEqual(expect.arrayContaining([
-      "Swords", "Pickaxes", "Axes", "Shovels & Hoes", "Armor",
-      "Stone & Deepslate", "Wood & Logs", "Leaves & Foliage",
-      "Redstone Components", "Food & Consumables",
-      "Entity Textures", "GUI Textures", "Particle Textures",
-      "Colormap Textures", "Font Textures", "Trims",
-      "Shelf", "Candle", "Coral", "Planks", "End Stuff", "Spear", "Ores", "Spawn Eggs & Eggs",
+      "Blocks", "Items", "Entities", "GUI", "Particles",
+      "Paintings", "Environment", "Colormaps", "Fonts", "Maps",
+      "Effects", "Mob Effects", "Palettes", "Trims", "Misc",
     ]));
     const groups = sortTextures(DEFAULT_TEXTURE_PATHS);
     expect(groups.flatMap(({ files }) => files)).toHaveLength(3964);
-    expect(groups.find(({ category }) => category === "Entity Textures")?.files).toContain("entity/creeper/creeper.png");
+    expect(groups.find(({ category }) => category === "Entities")?.files).toContain("entity/creeper/creeper.png");
   });
 
   it("ships every PNG at its manifest dimensions and keeps its metadata sidecar intact", () => {

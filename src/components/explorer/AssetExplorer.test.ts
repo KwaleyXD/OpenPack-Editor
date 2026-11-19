@@ -65,7 +65,7 @@ describe("AssetExplorer", () => {
     });
     const categoryButton = wrapper.get('button[aria-expanded]');
 
-    expect(wrapper.text()).toContain("Swords");
+    expect(wrapper.text()).toContain("Items");
     expect(wrapper.text()).toContain("0/2");
     expect(wrapper.find("li").exists()).toBe(false);
 
@@ -111,19 +111,17 @@ describe("AssetExplorer", () => {
     expect(wrapper.get("input").attributes("type")).toBe("search");
     await wrapper.get('input[type="search"]').setValue("  DIAMOND  ");
     const categoryButtons = wrapper.findAll('button[aria-expanded]');
-    expect(categoryButtons).toHaveLength(2);
-    expect(categoryButtons.map((button) => button.text())).toEqual([
-      expect.stringContaining("Swords"),
-      expect.stringContaining("Pickaxes"),
-    ]);
-    expect(categoryButtons[0].text()).toContain("1/2");
+    expect(categoryButtons).toHaveLength(1);
+    expect(categoryButtons[0].text()).toContain("Items");
+    expect(categoryButtons[0].text()).toContain("1/4");
+    expect(categoryButtons[0].get('[aria-label="2 matching textures in Items out of 4"]').text()).toBe("2/4");
     expect(wrapper.find("li").exists()).toBe(false);
     for (const button of categoryButtons) await button.trigger("click");
     expect(wrapper.findAll("li")).toHaveLength(2);
     expect(wrapper.find(`button[title="${swordId}"]`).exists()).toBe(true);
     expect(wrapper.find(`button[title="${pickaxeId}"]`).exists()).toBe(true);
     expect(wrapper.text()).not.toContain("iron_sword.png");
-    expect(wrapper.text()).not.toContain("Food & Consumables");
+    expect(wrapper.text()).not.toContain("apple.png");
     expect(store.categories.map(({ id }) => id)).toEqual(categoryIds);
     expect(store.categories.flatMap(({ items }) => items)).toHaveLength(4);
 
@@ -140,9 +138,9 @@ describe("AssetExplorer", () => {
     const stoneId = "assets/block/stone.png";
     store.loadTextures([swordId, stoneId]);
     const wrapper = mount(AssetExplorer, { global: { plugins: [pinia] } });
-    const swordCategory = wrapper.findAll('button[aria-expanded]')
-      .find((button) => button.text().includes("Swords"))!;
-    await swordCategory.trigger("click");
+    const itemCategory = wrapper.findAll('button[aria-expanded]')
+      .find((button) => button.text().includes("Items"))!;
+    await itemCategory.trigger("click");
     expect(wrapper.find(`button[title="${swordId}"]`).exists()).toBe(true);
 
     await wrapper.get('input[type="search"]').setValue("ASSETS/BLOCK/");
@@ -158,6 +156,74 @@ describe("AssetExplorer", () => {
     expect(wrapper.find(`button[title="${stoneId}"]`).exists()).toBe(true);
     expect(wrapper.find('[aria-label="Clear texture search"]').exists()).toBe(false);
     wrapper.unmount();
+  });
+
+  it("sorts categories and texture rows naturally with relative paths as tie breakers", async () => {
+    const store = usePackStore();
+    store.loadTextures([
+      "entity/boat/oak2.png",
+      "entity/chest_boat/oak.png",
+      "entity/boat/oak.png",
+      "item/zebra10.png",
+      "block/zebra2.png",
+      "item/zebra2.png",
+    ]);
+    const wrapper = mount(AssetExplorer, { global: { plugins: [pinia] } });
+
+    expect(wrapper.findAll('button[aria-expanded]').map((button) => button.text()))
+      .toEqual([
+        expect.stringContaining("Blocks"),
+        expect.stringContaining("Entities"),
+        expect.stringContaining("Items"),
+      ]);
+    for (const button of wrapper.findAll('button[aria-expanded]')) await button.trigger("click");
+    expect(wrapper.findAll('button[title^="entity/"]').map((button) => button.attributes("title")))
+      .toEqual([
+        "entity/boat/oak.png",
+        "entity/chest_boat/oak.png",
+        "entity/boat/oak2.png",
+      ]);
+    expect(wrapper.findAll('button[title^="item/"]').map((button) => button.attributes("title")))
+      .toEqual(["item/zebra2.png", "item/zebra10.png"]);
+    wrapper.unmount();
+  });
+
+  it("shows normalized relative paths for nested textures", async () => {
+    const store = usePackStore();
+    store.loadTextures([
+      "assets/minecraft/textures/entity/boat/oak.png",
+      "textures\\entity\\chest_boat\\oak.png",
+    ]);
+    const wrapper = mount(AssetExplorer, { global: { plugins: [pinia] } });
+    await wrapper.get('button[aria-expanded]').trigger("click");
+
+    expect(wrapper.findAll(".asset-relative-path").map((label) => label.text()))
+      .toEqual(["entity/boat/oak.png", "entity/chest_boat/oak.png"]);
+    wrapper.unmount();
+  });
+
+  it("preserves every edited asset ID and path when restoring a saved project", async () => {
+    const store = usePackStore();
+    const paths = [
+      "assets/minecraft/textures/entity/boat/oak.png",
+      "assets/minecraft/textures/entity/chest_boat/oak.png",
+    ];
+    store.loadTextures(paths);
+
+    for (const [index, path] of paths.entries()) {
+      await store.selectItem(path);
+      store.layers[0].data[0][0] = index === 0 ? "#123456" : "#654321";
+      store.markItemEdited(path);
+    }
+
+    expect(store.saveProjectLocal()).toBe(true);
+    expect(store.loadProjectLocal()).toBe(true);
+    expect(store.categories.flatMap(({ items }) => items)
+      .filter(({ edited }) => edited)
+      .map(({ id, filePath }) => ({ id, filePath }))).toEqual(
+      paths.map((path) => ({ id: path, filePath: path })),
+    );
+    expect(store.getEditedItems().map(({ id }) => id)).toEqual(["oak", "oak"]);
   });
 
   it("shows a no-match state and treats whitespace-only searches as empty", async () => {
@@ -202,13 +268,14 @@ describe("AssetExplorer", () => {
     const store = usePackStore();
     store.loadTextures(["item/clock_10.png", "item/clock_02.png", "item/compass_00.png", "item/compass_01.png"]);
     const wrapper = mount(AssetExplorer);
-    expect(store.categoryProgress("misc-tools").total).toBe(2);
+    expect(store.categoryProgress("items").total).toBe(2);
     await wrapper.get('input[type="search"]').setValue("clock_10");
     await wrapper.get('button[aria-expanded]').trigger("click");
     expect(wrapper.text()).toContain("clock.png");
     await wrapper.get('[aria-label="Expand frames of clock.png"]').trigger("click");
     const frames = wrapper.get('[aria-label="Frames of clock.png"]');
-    expect(frames.findAll("button").map((button) => button.text())).toEqual(["clock_02.png", "clock_10.png"]);
+    expect(frames.findAll(".asset-display-name").map((label) => label.text()))
+      .toEqual(["clock_02.png", "clock_10.png"]);
     await wrapper.get('[aria-label="clock.png: frame 2"]').trigger("click");
     await flushPromises();
     expect(store.activeItemId).toBe("item/clock_10.png");
@@ -222,6 +289,8 @@ describe("AssetExplorer", () => {
     expect(store.saveProjectLocal()).toBe(true);
     expect(store.loadProjectLocal()).toBe(true);
     expect(store.getEditedItems()[0].layers[0].data[0][0]).toBe("#123456");
+    expect(store.categories.flatMap(({ items }) => items)
+      .find(({ id }) => id === "item/clock_10.png")?.filePath).toBe("item/clock_10.png");
     wrapper.unmount();
   });
 

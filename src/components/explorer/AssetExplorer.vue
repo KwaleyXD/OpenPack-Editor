@@ -7,6 +7,28 @@ import { groupNumberedTextures, type NumberedTextureGroup } from "../../logic/nu
 
 const packStore = usePackStore();
 const searchQuery = ref("");
+const sortOptions: Intl.CollatorOptions = { numeric: true, sensitivity: "base" };
+
+function normalizeRelativePath(filePath: string): string {
+  return filePath
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^\/+/, "")
+    .replace(/^(?:\.\/)+/, "")
+    .replace(/^assets\/[^/]+\/textures\//, "")
+    .replace(/^assets\//, "")
+    .replace(/^textures\//, "")
+    .replace(/\/+/g, "/");
+}
+
+function compareTextureRows(
+  a: { displayName: string; relativePath: string },
+  b: { displayName: string; relativePath: string },
+): number {
+  return a.displayName.localeCompare(b.displayName, "en", sortOptions) ||
+    a.relativePath.localeCompare(b.relativePath, "en", sortOptions);
+}
+
 const filteredCategories = computed(() => {
   const query = searchQuery.value.trim().toLowerCase();
   return packStore.categories
@@ -14,21 +36,44 @@ const filteredCategories = computed(() => {
       const groups = groupNumberedTextures(category.items);
       const byId = new Map(groups.flatMap((group) => group.frames.map((frame) => [frame.id, group] as const)));
       const seen = new Set<string>();
-      const rows = category.items.flatMap<{ item: TextureItem; group: NumberedTextureGroup<TextureItem> | null }>((item) => {
+      const allRows = category.items.flatMap<{
+        item: TextureItem;
+        group: NumberedTextureGroup<TextureItem> | null;
+        displayName: string;
+        relativePath: string;
+      }>((item) => {
         const group = byId.get(item.id);
         if (group) {
           if (seen.has(group.name)) return [];
           seen.add(group.name);
-          if (query && !group.name.includes(query) && !group.frames.some((frame) =>
-            frame.name.toLowerCase().includes(query) || frame.filePath.toLowerCase().includes(query))) return [];
-          return [{ item: group.frames[0], group }];
+          return [{
+            item: group.frames[0],
+            group,
+            displayName: group.name,
+            relativePath: normalizeRelativePath(group.frames[0].filePath),
+          }];
         }
-        if (query && !item.name.toLowerCase().includes(query) && !item.filePath.toLowerCase().includes(query)) return [];
-        return [{ item, group: null }];
-      });
-      return { ...category, rows };
+        return [{
+          item,
+          group: null,
+          displayName: item.name,
+          relativePath: normalizeRelativePath(item.filePath),
+        }];
+      }).sort(compareTextureRows);
+      const rows = query
+        ? allRows.filter(({ item, group, displayName, relativePath }) =>
+          displayName.toLowerCase().includes(query) ||
+          relativePath.toLowerCase().includes(query) ||
+          item.filePath.toLowerCase().includes(query) ||
+          group?.frames.some((frame) =>
+            frame.name.toLowerCase().includes(query) ||
+            frame.filePath.toLowerCase().includes(query) ||
+            normalizeRelativePath(frame.filePath).toLowerCase().includes(query)))
+        : allRows;
+      return { ...category, rows, totalRows: allRows.length };
     })
-    .filter((category) => category.rows.length > 0);
+    .filter((category) => category.rows.length > 0)
+    .sort((a, b) => a.name.localeCompare(b.name, "en", sortOptions));
 });
 const expandedCategoryIds = ref(new Set<string>());
 const expandedAnimationIds = ref(new Set<string>());
@@ -142,6 +187,14 @@ async function selectTexture(itemId: string) {
         </span>
 
         <span
+          class="shrink-0 rounded bg-zinc-700 px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-300"
+          :aria-label="searchQuery.trim()
+            ? `${category.rows.length} matching textures in ${category.name} out of ${category.totalRows}`
+            : `${category.totalRows} textures in ${category.name}`"
+        >
+          {{ searchQuery.trim() ? `${category.rows.length}/${category.totalRows}` : category.totalRows }}
+        </span>
+        <span
           class="shrink-0 text-[10px] tabular-nums"
           :style="{ color: packStore.categoryProgress(category.id).color }"
         >
@@ -169,7 +222,7 @@ async function selectTexture(itemId: string) {
         v-if="expandedCategoryIds.has(category.id)"
         class="space-y-0.5 p-1"
       >
-        <li v-for="{ item, group } in category.rows" :key="item.id">
+        <li v-for="{ item, group, displayName, relativePath } in category.rows" :key="item.id">
           <div class="flex items-center">
             <button v-if="group || animations.get(item.id)" type="button"
               :aria-label="`Expand frames of ${group?.name ?? item.name}`" :aria-expanded="expandedAnimationIds.has(item.id)"
@@ -191,7 +244,10 @@ async function selectTexture(itemId: string) {
               @click="selectTexture(group?.frames.find((frame) => frame.id === packStore.activeItemId)?.id ?? item.id)"
             >
               <AssetThumbnail :item="group?.frames.find((frame) => frame.id === packStore.activeItemId) ?? item" />
-              <span class="min-w-0 flex-1 truncate">{{ group?.name ?? item.name }}</span>
+              <span class="flex min-w-0 flex-1 flex-col">
+                <span class="asset-display-name truncate">{{ displayName }}</span>
+                <span class="asset-relative-path truncate text-[10px] text-zinc-500">{{ relativePath }}</span>
+              </span>
               <svg
                 v-if="group ? group.frames.some((frame) => frame.edited) : item.edited"
                 aria-label="Edited"
@@ -217,7 +273,10 @@ async function selectTexture(itemId: string) {
                 :class="packStore.activeItemId === frame.id ? 'bg-sky-500/20 text-sky-100' : 'text-zinc-300'"
                 :title="frame.filePath" @click="selectTexture(frame.id)">
                 <AssetThumbnail :item="frame" />
-                <span class="min-w-0 truncate">{{ frame.name }}</span>
+                <span class="flex min-w-0 flex-1 flex-col">
+                  <span class="asset-display-name truncate">{{ frame.name }}</span>
+                  <span class="asset-relative-path truncate text-[10px] text-zinc-500">{{ normalizeRelativePath(frame.filePath) }}</span>
+                </span>
                 <span v-if="frame.edited" aria-label="Edited" class="ml-auto text-green-400">Edited</span>
               </button>
             </li>

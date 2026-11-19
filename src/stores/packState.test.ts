@@ -320,8 +320,8 @@ describe("usePackStore", () => {
 
     expect(store.categories).toEqual([
       {
-        id: "swords",
-        name: "Swords",
+        id: "items",
+        name: "Items",
         items: [
           {
             id: "assets/item/diamond_sword.png",
@@ -338,8 +338,8 @@ describe("usePackStore", () => {
         ],
       },
       {
-        id: "wood-logs",
-        name: "Wood & Logs",
+        id: "blocks",
+        name: "Blocks",
         items: [
           {
             id: "assets/block/oak_log.png",
@@ -359,7 +359,7 @@ describe("usePackStore", () => {
       "assets/item/iron_sword.png",
     ]);
 
-    expect(store.categoryProgress("swords")).toEqual({
+    expect(store.categoryProgress("items")).toEqual({
       total: 2,
       completed: 0,
       formatted: "0/2",
@@ -367,7 +367,7 @@ describe("usePackStore", () => {
     });
 
     store.markItemEdited("assets/item/diamond_sword.png");
-    expect(store.categoryProgress("swords")).toEqual({
+    expect(store.categoryProgress("items")).toEqual({
       total: 2,
       completed: 1,
       formatted: "1/2",
@@ -375,7 +375,7 @@ describe("usePackStore", () => {
     });
 
     store.markItemEdited("assets/item/iron_sword.png");
-    expect(store.categoryProgress("swords")).toEqual({
+    expect(store.categoryProgress("items")).toEqual({
       total: 2,
       completed: 2,
       formatted: "2/2",
