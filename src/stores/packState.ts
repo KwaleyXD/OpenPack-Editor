@@ -15,10 +15,12 @@ import { groupNumberedTextures } from "../logic/numberedTextureGroups";
 import { applySelection, copySelection, type PixelClipboard, type Selection } from "../logic/selectionLogic";
 import { getSourceTextureBlob } from "./sourcePackStorage";
 import { createLiveSyncService, initialLiveSyncState } from "./liveSync";
+import { createExternalEditorService, initialExternalEditorState } from "./externalEditor";
 
 const HISTORY_LIMIT = 40;
 const LOCAL_SAVE_KEY = "openpack_save";
 const liveSyncServices = new WeakMap<object, ReturnType<typeof createLiveSyncService>>();
+const externalEditorServices = new WeakMap<object, ReturnType<typeof createExternalEditorService>>();
 
 interface FrameHistory {
   undo: string[];
@@ -28,6 +30,11 @@ interface FrameHistory {
 type HistorySnapshot = {
   scope: "frame" | "layers" | "sheet";
   layers: Layer[];
+} | {
+  scope: "external-frame";
+  layers: Layer[];
+  outputLayerId: string;
+  activeLayerIndex: number;
 } | {
   scope: "texture";
   layers: Layer[];
@@ -71,6 +78,29 @@ function getFilename(filePath: string): string {
   return filePath.split(/[\\/]/).pop() ?? filePath;
 }
 
+function resizeTextureLayers(
+  layers: Layer[], animation: TextureAnimation | null, newWidth: number, newHeight: number,
+  anchor: CanvasAnchor, resizeContent: boolean,
+): Layer[] {
+  return layers.map((layer) => {
+    if (!animation) return { ...layer, data: resizeLayer(layer.data, newWidth, newHeight, anchor, resizeContent) };
+    const data = Array.from({ length: newHeight * animation.rows }, () =>
+      Array<PixelColor>(newWidth * animation.columns).fill(null));
+    for (let index = 0; index < animation.columns * animation.rows; index++) {
+      const rect = {
+        x: (index % animation.columns) * animation.width,
+        y: Math.floor(index / animation.columns) * animation.height,
+        width: animation.width, height: animation.height,
+      };
+      writeFrame(data, {
+        x: (index % animation.columns) * newWidth, y: Math.floor(index / animation.columns) * newHeight,
+        width: newWidth, height: newHeight,
+      }, resizeLayer(readFrame(layer.data, rect), newWidth, newHeight, anchor, resizeContent));
+    }
+    return { ...layer, data };
+  });
+}
+
 const definePackStore = defineStore("pack", {
   state: () => ({
     packName: "My Custom Pack",
@@ -81,6 +111,7 @@ const definePackStore = defineStore("pack", {
     customMinFormat: 65,
     customMaxFormat: 69,
     liveSync: initialLiveSyncState(),
+    externalEditor: initialExternalEditorState(),
     packIconDataUrl: null as string | null,
     importedPackId: null as string | null,
     width: 16,
@@ -235,6 +266,55 @@ const definePackStore = defineStore("pack", {
   },
 
   actions: {
+    async openInExternalEditor(options?: { appPath?: string }) {
+      return await externalEditorServices.get(this)?.open(options) ?? false;
+    },
+    async stopExternalEditorSession() {
+      return await externalEditorServices.get(this)?.stop() ?? false;
+    },
+    applyExternalEditorPixels(pixels: PixelColor[][], outputLayerId?: string): string {
+      const newHeight = pixels.length, newWidth = pixels[0]?.length ?? 0;
+      if (!newWidth || pixels.some((row) => row.length !== newWidth)) {
+        throw new Error("The external PNG must contain a non-empty rectangular pixel grid.");
+      }
+      const animation = this.activeAnimation;
+      const resized = newWidth !== this.frameWidth || newHeight !== this.frameHeight;
+      const width = newWidth * (animation?.columns ?? 1);
+      const height = newHeight * (animation?.rows ?? 1);
+      if (width > 8192 || height > 8192 || width * height > 16_777_216) {
+        throw new Error("The resized external frame would exceed the supported sprite-sheet dimensions.");
+      }
+      const layers = resizeTextureLayers(this.layers, animation, newWidth, newHeight, "center", true);
+      const index = animation?.frames[this.activeFrameIndex].index ?? 0;
+      const rect = {
+        x: (index % (animation?.columns ?? 1)) * newWidth,
+        y: Math.floor(index / (animation?.columns ?? 1)) * newHeight,
+        width: newWidth, height: newHeight,
+      };
+      const canReceivePixels = (layer: Layer) => layer.visible && (layer.opacity ?? 1) === 1;
+      let output = layers.find((layer) => layer.id === outputLayerId && canReceivePixels(layer)) ??
+        [...layers].reverse().find(canReceivePixels);
+      if (!output) {
+        output = {
+          id: crypto.randomUUID(), name: "External edit", visible: true,
+          data: Array.from({ length: height }, () => Array<PixelColor>(width).fill(null)),
+        };
+        layers.push(output);
+      }
+      const empty = Array.from({ length: newHeight }, () => Array<PixelColor>(newWidth).fill(null));
+      // The PNG is already composited; retaining this cell on other layers would apply its colors and alpha twice.
+      for (const layer of layers) writeFrame(layer.data, rect, layer === output ? pixels : empty);
+      this.saveHistorySnapshot(animation && !resized ? "external-frame" : "texture", output.id);
+      if (resized) this.clearTextureHistory(this.activeItemId, this.activeHistoryKey);
+      this.layers = layers;
+      this.width = width;
+      this.height = height;
+      this.activeLayerIndex = layers.indexOf(output);
+      this.clearSelection();
+      this.markItemEdited(this.activeItemId);
+      this.renderRevision += 1;
+      return output.id;
+    },
     async setLiveSyncEnabled(enabled: boolean) {
       await liveSyncServices.get(this)?.setEnabled(enabled);
     },
@@ -452,6 +532,7 @@ const definePackStore = defineStore("pack", {
           return true;
         }
         const project = parseProject(serialized);
+        void externalEditorServices.get(this)?.stop();
         liveSyncServices.get(this)?.invalidate();
         this.selectionRequestId += 1;
         this.$patch({
@@ -483,25 +564,7 @@ const definePackStore = defineStore("pack", {
         return this.resizeFrameGroup(newWidth, newHeight, anchor, resizeContent);
       }
       const animation = this.activeAnimation;
-      const layers = this.layers.map((layer) => {
-        if (!animation) return { ...layer, data: resizeLayer(layer.data, newWidth, newHeight, anchor, resizeContent) };
-        // Resize each physical cell, including cells omitted or repeated by the playback sequence.
-        const cells = Array.from({ length: animation.columns * animation.rows }, (_, index) => {
-          const rect = {
-            x: (index % animation.columns) * animation.width,
-            y: Math.floor(index / animation.columns) * animation.height,
-            width: animation.width, height: animation.height,
-          };
-          return resizeLayer(readFrame(layer.data, rect), newWidth, newHeight, anchor, resizeContent);
-        });
-        const data = Array.from({ length: newHeight * animation.rows }, () =>
-          Array<null>(newWidth * animation.columns).fill(null));
-        cells.forEach((cell, index) => writeFrame(data, {
-          x: (index % animation.columns) * newWidth, y: Math.floor(index / animation.columns) * newHeight,
-          width: newWidth, height: newHeight,
-        }, cell));
-        return { ...layer, data };
-      });
+      const layers = resizeTextureLayers(this.layers, animation, newWidth, newHeight, anchor, resizeContent);
       if (newWidth === this.frameWidth && newHeight === this.frameHeight) {
         return;
       }
@@ -617,13 +680,13 @@ const definePackStore = defineStore("pack", {
     },
 
     // Capture before mutation: the current state becomes the redo target on undo.
-    saveHistorySnapshot(scope: HistorySnapshot["scope"] = "frame") {
+    saveHistorySnapshot(scope: HistorySnapshot["scope"] = "frame", outputLayerId?: string) {
       let history = this.frameHistories.get(this.activeHistoryKey);
       if (!history) {
         history = { undo: [], redo: [] };
         this.frameHistories.set(this.activeHistoryKey, history);
       }
-      history.undo.push(this.captureHistorySnapshot(scope));
+      history.undo.push(this.captureHistorySnapshot(scope, outputLayerId));
       history.redo.length = 0;
       if (history.undo.length > HISTORY_LIMIT) history.undo.shift();
     },
@@ -635,7 +698,14 @@ const definePackStore = defineStore("pack", {
       }
     },
 
-    captureHistorySnapshot(scope: HistorySnapshot["scope"]): string {
+    captureHistorySnapshot(scope: HistorySnapshot["scope"], outputLayerId?: string): string {
+      if (scope === "external-frame") {
+        if (!outputLayerId) throw new Error("External frame history requires an output layer.");
+        return JSON.stringify({
+          scope, layers: frameLayers(toRaw(this.layers), this.frameRect), outputLayerId,
+          activeLayerIndex: this.activeLayerIndex,
+        });
+      }
       if (scope === "group") {
         const group = this.activeNumberedGroup;
         if (!group) throw new Error("The selected texture is not part of a numbered frame group.");
@@ -688,7 +758,7 @@ const definePackStore = defineStore("pack", {
             delete item.savedLayers;
           }
         }
-      } else if (snapshot.scope === "frame" && this.activeAnimation) {
+      } else if ((snapshot.scope === "frame" || snapshot.scope === "external-frame") && this.activeAnimation) {
         // Layers are sheet-wide; pixel undo must not replace neighboring cells
         // or roll back subsequent shared layer settings.
         const framesById = new Map(snapshot.layers.map((layer) => [layer.id, layer]));
@@ -696,6 +766,10 @@ const definePackStore = defineStore("pack", {
           const frame = framesById.get(layer.id);
           const data = layer.data.map((row) => [...row]);
           if (frame) writeFrame(data, this.frameRect, frame.data);
+          else if (snapshot.scope === "external-frame" && layer.id === snapshot.outputLayerId) {
+            writeFrame(data, this.frameRect, Array.from({ length: this.frameHeight }, () =>
+              Array<PixelColor>(this.frameWidth).fill(null)));
+          }
           return { ...layer, data };
         });
       } else if (snapshot.scope === "layers" && this.activeAnimation) {
@@ -714,10 +788,10 @@ const definePackStore = defineStore("pack", {
         this.width = snapshot.layers[0].data[0].length;
         this.height = snapshot.layers[0].data.length;
       }
-      this.activeLayerIndex = Math.max(0, Math.min(this.activeLayerIndex, this.layers.length - 1));
-      if (snapshot.scope === "texture" || snapshot.scope === "group") {
+      if (snapshot.scope === "texture" || snapshot.scope === "group" || snapshot.scope === "external-frame") {
         this.activeLayerIndex = snapshot.activeLayerIndex;
       }
+      this.activeLayerIndex = Math.max(0, Math.min(this.activeLayerIndex, this.layers.length - 1));
       this.clearSelection();
       this.renderRevision += 1;
       if (snapshot.scope === "group") {
@@ -746,7 +820,8 @@ const definePackStore = defineStore("pack", {
           this.frameHistories.set(historyKey(frame.id, 0), { undo: [], redo: [current] });
         }
       } else {
-        this.redoStack.push(this.captureHistorySnapshot(parsed.scope));
+        this.redoStack.push(this.captureHistorySnapshot(parsed.scope,
+          parsed.scope === "external-frame" ? parsed.outputLayerId : undefined));
         if (this.redoStack.length > HISTORY_LIMIT) {
           this.redoStack.shift();
         }
@@ -769,7 +844,8 @@ const definePackStore = defineStore("pack", {
           this.frameHistories.set(historyKey(frame.id, 0), { undo: [current], redo: [] });
         }
       } else {
-        this.historyStack.push(this.captureHistorySnapshot(parsed.scope));
+        this.historyStack.push(this.captureHistorySnapshot(parsed.scope,
+          parsed.scope === "external-frame" ? parsed.outputLayerId : undefined));
         if (this.historyStack.length > HISTORY_LIMIT) {
           this.historyStack.shift();
         }
@@ -855,6 +931,7 @@ const definePackStore = defineStore("pack", {
     },
 
     loadTextures(filePaths: readonly string[]) {
+      void externalEditorServices.get(this)?.stop();
       liveSyncServices.get(this)?.invalidate();
       this.liveSync = initialLiveSyncState();
       this.exportPresetId = "1.21";
@@ -1027,6 +1104,8 @@ export const usePackStore = Object.assign(
     });
     const liveSyncService = createLiveSyncService(store);
     liveSyncServices.set(store, liveSyncService);
+    const externalEditorService = createExternalEditorService(store);
+    externalEditorServices.set(store, externalEditorService);
     window.addEventListener("pagehide", flushSave);
     window.addEventListener("beforeunload", flushSave);
     document.addEventListener("visibilitychange", handleVisibility);
@@ -1036,6 +1115,8 @@ export const usePackStore = Object.assign(
       scope.stop();
       liveSyncService.dispose();
       liveSyncServices.delete(store);
+      externalEditorService.dispose();
+      externalEditorServices.delete(store);
       window.removeEventListener("pagehide", flushSave);
       window.removeEventListener("beforeunload", flushSave);
       document.removeEventListener("visibilitychange", handleVisibility);
