@@ -104,8 +104,8 @@ async function resize() {
           <button
             v-for="(point, index) in CANVAS_ANCHORS" :key="point" type="button"
             :aria-label="`Anchor ${point}`" :aria-pressed="anchor === point" :title="point"
-            class="h-10 rounded border disabled:opacity-40"
-            :class="anchor === point ? 'border-sky-400 bg-sky-500/30' : 'border-zinc-500 bg-zinc-800 hover:bg-zinc-700'"
+            class="pixel-button-square h-10 rounded border disabled:opacity-40"
+            :class="anchor === point ? 'border-accent-400 bg-accent-500/30' : 'border-zinc-500 bg-zinc-800 hover:bg-zinc-700'"
             @click="anchor = point"
           >
             <svg aria-hidden="true" viewBox="0 0 30 30" class="h-full w-full" fill="currentColor">
@@ -121,7 +121,7 @@ async function resize() {
       <p v-if="error" role="alert" class="text-sm text-red-400">{{ error }}</p>
       <footer class="flex justify-end gap-2">
         <button type="button" class="rounded px-3 py-2 hover:bg-zinc-700" @click="emit('close')">Cancel</button>
-        <button type="submit" :disabled="resizing" class="rounded bg-sky-700 px-3 py-2 hover:bg-sky-600 disabled:opacity-50">
+        <button type="submit" :disabled="resizing" class="rounded bg-accent-700 px-3 py-2 hover:bg-accent-600 disabled:opacity-50">
           {{ resizing ? 'Resizing...' : 'Resize' }}
         </button>
       </footer>

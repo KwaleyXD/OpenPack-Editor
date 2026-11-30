@@ -68,14 +68,17 @@ describe("AssetExplorer", () => {
     expect(wrapper.text()).toContain("Items");
     expect(wrapper.text()).toContain("0/2");
     expect(wrapper.find("li").exists()).toBe(false);
+    expect(categoryButton.get("[data-icon]").attributes("data-icon")).toBe("expand-right");
 
     await categoryButton.trigger("click");
 
     expect(categoryButton.attributes("aria-expanded")).toBe("true");
+    expect(categoryButton.get("[data-icon]").attributes("data-icon")).toBe("expand-down");
     expect(wrapper.findAll("li")).toHaveLength(2);
     expect(wrapper.text()).toContain("diamond_sword.png");
 
     await categoryButton.trigger("click");
+    expect(categoryButton.get("[data-icon]").attributes("data-icon")).toBe("expand-right");
     expect(wrapper.find("li").exists()).toBe(false);
   });
 
@@ -96,7 +99,7 @@ describe("AssetExplorer", () => {
 
     expect(store.activeItemId).toBe(itemId);
     expect(itemButton.attributes("aria-current")).toBe("true");
-    expect(itemButton.classes()).toContain("bg-sky-500/20");
+    expect(itemButton.classes()).toContain("bg-accent-500/20");
   });
 
   it("filters textures case-insensitively within their original categories without changing progress", async () => {

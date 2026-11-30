@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { usePackStore } from "../../stores/packState";
 import { PALETTE_PRESETS, hexToRgba } from "../../logic/colorLogic";
 import { rgbaToHex } from "../../engine/imageLoader";
+import PixelIcon from "../PixelIcon.vue";
 
 const store = usePackStore();
 const selectedPreset = ref("earth");
@@ -85,25 +86,22 @@ function deletePalette(id: string) {
     </label>
     <div v-if="customPalettes.length" class="space-y-1">
       <button type="button" :aria-expanded="customPalettesExpanded"
-        class="flex w-full items-center gap-2 rounded py-1 text-left text-xs text-zinc-400 hover:bg-white/5 focus-visible:outline focus-visible:outline-sky-400"
+        class="flex w-full items-center gap-2 rounded py-1 text-left text-xs text-zinc-400 hover:bg-white/5 focus-visible:outline focus-visible:outline-accent-400"
         @click="customPalettesExpanded = !customPalettesExpanded">
-        <svg aria-hidden="true" class="h-3 w-3 shrink-0 transition-transform"
-          :class="{ 'rotate-90': customPalettesExpanded }" viewBox="0 0 16 16" fill="currentColor">
-          <path d="m5 3 5 5-5 5V3Z" />
-        </svg>
+        <PixelIcon :name="customPalettesExpanded ? 'expand-down' : 'expand-right'" />
         <span>Custom palettes</span>
       </button>
       <div v-if="customPalettesExpanded" aria-label="Custom palettes" class="space-y-1">
         <div v-for="customPalette in customPalettes" :key="customPalette.id" class="flex items-center gap-1">
           <button
             type="button" class="min-w-0 flex-1 truncate rounded border p-1 text-left text-xs hover:bg-zinc-700"
-            :class="selectedCustomPaletteId === customPalette.id ? 'border-sky-400' : 'border-zinc-600'"
+            :class="selectedCustomPaletteId === customPalette.id ? 'border-accent-400' : 'border-zinc-600'"
             :aria-pressed="selectedCustomPaletteId === customPalette.id"
             :aria-label="`Select palette ${customPalette.name}`"
             @click="selectedCustomPaletteId = customPalette.id"
           >{{ customPalette.name }}</button>
           <button
-            type="button" class="rounded px-1 text-xs text-zinc-400 hover:bg-red-900 hover:text-white focus-visible:outline focus-visible:outline-sky-400"
+            type="button" class="rounded px-1 text-xs text-zinc-400 hover:bg-red-900 hover:text-white focus-visible:outline focus-visible:outline-accent-400"
             :aria-label="`Delete palette ${customPalette.name}`" :title="`Delete ${customPalette.name}`"
             @click="deletePalette(customPalette.id)"
           >[x]</button>
@@ -115,8 +113,8 @@ function deletePalette(id: string) {
         v-for="color in palette.colors" :key="color" type="button"
         :aria-label="`Select color ${color}`" :title="color"
         :aria-pressed="store.activeColor === color"
-        class="h-6 w-6 rounded-sm border-2 focus-visible:outline focus-visible:outline-sky-400"
-        :class="store.activeColor === color ? 'border-sky-400' : 'border-zinc-600'"
+        class="pixel-button-plain h-6 w-6 rounded-sm border-2 focus-visible:outline focus-visible:outline-accent-400"
+        :class="store.activeColor === color ? 'border-accent-400' : 'border-zinc-600'"
         :style="{ backgroundColor: color }"
         @click="store.setActiveColor(color)"
       />
@@ -127,7 +125,7 @@ function deletePalette(id: string) {
         <button
           v-if="store.recentColors.length"
           type="button" aria-label="Clear recent colors" title="Clear recent colors"
-          class="rounded px-1 text-xs leading-none text-zinc-400 hover:bg-zinc-700 hover:text-white focus-visible:outline focus-visible:outline-sky-400"
+          class="rounded px-1 text-xs leading-none text-zinc-400 hover:bg-zinc-700 hover:text-white focus-visible:outline focus-visible:outline-accent-400"
           @click="store.clearRecentColors()"
         >x</button>
       </div>
@@ -136,7 +134,7 @@ function deletePalette(id: string) {
           v-for="color in store.recentColors" :key="color" type="button"
           :aria-label="`Recent color ${color}`" :title="color"
           :aria-pressed="store.activeColor === color"
-          class="h-5 w-5 rounded-sm border border-zinc-500"
+          class="pixel-button-plain h-5 w-5 rounded-sm border border-zinc-500"
           :style="{ backgroundColor: color }"
           @click="store.setActiveColor(color)"
         />

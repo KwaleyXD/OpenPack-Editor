@@ -278,6 +278,8 @@ describe("RightPanel", () => {
       ["Eyedropper", "eyedropper"], ["Lighten / Darken", "shade"], ["Pencil", "pencil"],
     ]) {
       const button = wrapper.get(`button[aria-label="${name}"]`);
+      expect(button.get("[data-icon]").attributes("data-icon")).toBe(tool);
+      expect(button.get("[data-icon]").attributes("aria-hidden")).toBe("true");
       await button.trigger("click");
       expect(store.activeTool).toBe(tool);
       expect(button.attributes("aria-pressed")).toBe("true");
@@ -298,7 +300,9 @@ describe("RightPanel", () => {
 
   it("adds an independent blank layer, selects layers, and toggles visibility", async () => {
     const { store, wrapper } = mountPanel();
-    await wrapper.get('button[aria-label="Add layer"]').trigger("click");
+    const addLayer = wrapper.get('button[aria-label="Add layer"]');
+    expect(addLayer.get("[data-icon]").attributes("data-icon")).toBe("plus");
+    await addLayer.trigger("click");
     expect(store.layers).toHaveLength(2);
     expect(store.activeLayerIndex).toBe(1);
     expect(store.layers[1].data).toHaveLength(16);
@@ -307,7 +311,11 @@ describe("RightPanel", () => {
     store.layers[1].data[0][0] = "#ff0000";
     expect(store.layers[0].data[0][0]).toBeNull();
 
-    await wrapper.get('button[aria-label="Toggle visibility of Layer 2"]').trigger("click");
+    const visibility = wrapper.get('button[aria-label="Toggle visibility of Layer 2"]');
+    expect(visibility.get("[data-icon]").attributes("data-icon")).toBe("visible");
+    await visibility.trigger("click");
+    expect(visibility.get("[data-icon]").attributes("data-icon")).toBe("hidden");
+    expect(visibility.attributes("aria-pressed")).toBe("false");
     expect(store.layers[1].visible).toBe(false);
     expect(store.activeLayerIndex).toBe(1);
     const layerButton = wrapper.findAll("li button").find((button) => button.text() === "Layer 1");

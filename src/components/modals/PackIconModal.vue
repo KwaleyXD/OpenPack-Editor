@@ -143,23 +143,23 @@ function applyIcon() {
         <legend class="sr-only">Icon filters</legend>
         <label class="block text-xs">
           Brightness: {{ brightness }}%
-          <input v-model.number="brightness" aria-label="Icon brightness" type="range" min="0" max="200" class="block w-full accent-sky-400" />
+          <input v-model.number="brightness" aria-label="Icon brightness" type="range" min="0" max="200" class="block w-full accent-accent-400" />
         </label>
         <label class="block text-xs">
           Contrast: {{ contrast }}%
-          <input v-model.number="contrast" aria-label="Icon contrast" type="range" min="0" max="200" class="block w-full accent-sky-400" />
+          <input v-model.number="contrast" aria-label="Icon contrast" type="range" min="0" max="200" class="block w-full accent-accent-400" />
         </label>
         <label class="block text-xs">
           Saturation: {{ saturation }}%
-          <input v-model.number="saturation" aria-label="Icon saturation" type="range" min="0" max="200" class="block w-full accent-sky-400" />
+          <input v-model.number="saturation" aria-label="Icon saturation" type="range" min="0" max="200" class="block w-full accent-accent-400" />
         </label>
         <label class="block text-xs">
           Hue: {{ hue }}°
-          <input v-model.number="hue" aria-label="Icon hue" type="range" min="0" max="360" class="block w-full accent-sky-400" />
+          <input v-model.number="hue" aria-label="Icon hue" type="range" min="0" max="360" class="block w-full accent-accent-400" />
         </label>
         <label class="block text-xs">
           Grayscale: {{ grayscale }}%
-          <input v-model.number="grayscale" aria-label="Icon grayscale" type="range" min="0" max="100" class="block w-full accent-sky-400" />
+          <input v-model.number="grayscale" aria-label="Icon grayscale" type="range" min="0" max="100" class="block w-full accent-accent-400" />
         </label>
       </fieldset>
       <p v-if="error" role="alert" class="text-sm text-red-400">{{ error }}</p>
@@ -171,7 +171,7 @@ function applyIcon() {
         >Reset filters</button>
         <button
           type="button"
-          class="rounded bg-sky-700 px-3 py-2 text-sm hover:bg-sky-600"
+          class="rounded bg-accent-700 px-3 py-2 text-sm hover:bg-accent-600"
           @click="applyIcon"
         >Apply icon</button>
       </footer>

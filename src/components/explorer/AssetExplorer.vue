@@ -4,6 +4,7 @@ import { usePackStore, type TextureItem } from "../../stores/packState";
 import AssetThumbnail from "./AssetThumbnail.vue";
 import { getTextureAnimation } from "../../logic/assetManifest";
 import { groupNumberedTextures, type NumberedTextureGroup } from "../../logic/numberedTextureGroups";
+import PixelIcon from "../PixelIcon.vue";
 
 const packStore = usePackStore();
 const searchQuery = ref("");
@@ -127,14 +128,14 @@ async function selectTexture(itemId: string) {
           v-model="searchQuery"
           type="search"
           placeholder="Search textures..."
-          class="w-full rounded border border-zinc-600 bg-zinc-800 px-2 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+          class="pixel-search w-full text-xs"
         />
       </label>
       <button
         v-if="searchQuery"
         type="button"
         aria-label="Clear texture search"
-        class="shrink-0 rounded px-2 py-1.5 text-xs text-zinc-300 hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+        class="shrink-0 rounded px-2 py-1.5 text-xs text-zinc-300 hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-400"
         @click="searchQuery = ''"
       >
         Clear
@@ -168,19 +169,11 @@ async function selectTexture(itemId: string) {
     >
       <button
         type="button"
-        class="flex w-full items-center gap-2 px-2 py-2 text-left transition-colors hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-sky-400"
+        class="flex w-full items-center gap-2 px-2 py-2 text-left transition-colors hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-accent-400"
         :aria-expanded="expandedCategoryIds.has(category.id)"
         @click="toggleCategory(category.id)"
       >
-        <svg
-          aria-hidden="true"
-          class="h-3 w-3 shrink-0 text-zinc-400 transition-transform"
-          :class="{ 'rotate-90': expandedCategoryIds.has(category.id) }"
-          viewBox="0 0 16 16"
-          fill="currentColor"
-        >
-          <path d="m5 3 5 5-5 5V3Z" />
-        </svg>
+        <PixelIcon :name="expandedCategoryIds.has(category.id) ? 'expand-down' : 'expand-right'" />
 
         <span class="min-w-0 flex-1 truncate text-xs font-medium">
           {{ category.name }}
@@ -195,7 +188,7 @@ async function selectTexture(itemId: string) {
           {{ searchQuery.trim() ? `${category.rows.length}/${category.totalRows}` : category.totalRows }}
         </span>
         <span
-          class="shrink-0 text-[10px] tabular-nums"
+          class="shrink-0 rounded bg-zinc-800 px-1 text-[10px] tabular-nums"
           :style="{ color: packStore.categoryProgress(category.id).color }"
         >
           {{ packStore.categoryProgress(category.id).formatted }}
@@ -226,14 +219,16 @@ async function selectTexture(itemId: string) {
           <div class="flex items-center">
             <button v-if="group || animations.get(item.id)" type="button"
               :aria-label="`Expand frames of ${group?.name ?? item.name}`" :aria-expanded="expandedAnimationIds.has(item.id)"
-              class="shrink-0 rounded px-1 py-2 text-xs hover:bg-white/10 focus-visible:outline focus-visible:outline-sky-400"
-              @click="toggleAnimation(item.id)">{{ expandedAnimationIds.has(item.id) ? '-' : '+' }}</button>
+              class="pixel-button-square shrink-0 rounded px-1 py-2 text-xs hover:bg-white/10 focus-visible:outline focus-visible:outline-accent-400"
+              @click="toggleAnimation(item.id)">
+              <PixelIcon :name="expandedAnimationIds.has(item.id) ? 'expand-down' : 'expand-right'" />
+            </button>
             <button
               type="button"
-              class="flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-xs transition-colors hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+              class="pixel-button-row flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-xs transition-colors hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-400"
               :class="
                 (group ? group.frames.some((frame) => frame.id === packStore.activeItemId) : packStore.activeItemId === item.id)
-                  ? 'bg-sky-500/20 text-sky-100'
+                  ? 'bg-accent-500/20 text-accent-100'
                   : 'text-zinc-300'
               "
               :aria-current="
@@ -267,31 +262,31 @@ async function selectTexture(itemId: string) {
           </div>
           <ol v-if="group && expandedAnimationIds.has(item.id)" :aria-label="`Frames of ${group.name}`" class="ml-3 border-l border-zinc-600 pl-1">
             <li v-for="(frame, index) in group.frames" :key="frame.id">
-              <button type="button" class="flex w-full items-center gap-2 rounded px-1 py-1 text-left text-xs hover:bg-white/5"
+              <button type="button" class="pixel-button-row flex w-full items-center gap-2 rounded px-1 py-1 text-left text-xs hover:bg-white/5"
                 :aria-label="`${group.name}: frame ${index + 1}`"
                 :aria-current="packStore.activeItemId === frame.id ? 'true' : undefined"
-                :class="packStore.activeItemId === frame.id ? 'bg-sky-500/20 text-sky-100' : 'text-zinc-300'"
+                :class="packStore.activeItemId === frame.id ? 'bg-accent-500/20 text-accent-100' : 'text-zinc-300'"
                 :title="frame.filePath" @click="selectTexture(frame.id)">
                 <AssetThumbnail :item="frame" />
                 <span class="flex min-w-0 flex-1 flex-col">
                   <span class="asset-display-name truncate">{{ frame.name }}</span>
                   <span class="asset-relative-path truncate text-[10px] text-zinc-500">{{ normalizeRelativePath(frame.filePath) }}</span>
                 </span>
-                <span v-if="frame.edited" aria-label="Edited" class="ml-auto text-green-400">Edited</span>
+                <span v-if="frame.edited" aria-label="Edited" class="ml-auto text-green-900">Edited</span>
               </button>
             </li>
           </ol>
           <ol v-else-if="expandedAnimationIds.has(item.id)" :aria-label="`Frames of ${item.name}`" class="ml-3 border-l border-zinc-600 pl-1">
             <li v-for="(animationFrame, index) in animations.get(item.id)?.frames" :key="index">
-              <button type="button" class="flex w-full items-center gap-2 rounded px-1 py-1 text-left text-xs hover:bg-white/5"
+              <button type="button" class="pixel-button-row flex w-full items-center gap-2 rounded px-1 py-1 text-left text-xs hover:bg-white/5"
                 :aria-label="`${item.name}: frame ${index + 1}`"
                 :aria-current="packStore.activeItemId === item.id && packStore.activeFrameIndex === index ? 'true' : undefined"
-                :class="packStore.activeItemId === item.id && packStore.activeFrameIndex === index ? 'bg-sky-500/20 text-sky-100' : 'text-zinc-300'"
+                :class="packStore.activeItemId === item.id && packStore.activeFrameIndex === index ? 'bg-accent-500/20 text-accent-100' : 'text-zinc-300'"
                 :title="`Source frame ${animationFrame.index + 1}, ${animationFrame.time} ticks`"
                 @click="selectFrame(item.id, index)">
                 <AssetThumbnail :item="item" :frame-index="index" />
                 <span>Frame {{ index + 1 }}</span>
-                <span class="ml-auto text-[10px] text-zinc-400">{{ animationFrame.time }}t</span>
+                <span class="ml-auto text-[10px] text-zinc-800">{{ animationFrame.time }}t</span>
               </button>
             </li>
           </ol>

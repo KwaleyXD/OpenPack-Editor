@@ -55,7 +55,7 @@ onBeforeUnmount(stop);
   <div role="separator" tabindex="0" :aria-label="label" :title="`${label}: drag or use arrow keys`"
     :aria-orientation="horizontal ? 'horizontal' : 'vertical'"
     :aria-valuemin="min" :aria-valuemax="max" :aria-valuenow="modelValue"
-    class="z-10 shrink-0 touch-none bg-zinc-600 hover:bg-sky-400 focus-visible:bg-sky-400 focus-visible:outline-none"
+    class="z-10 shrink-0 touch-none bg-zinc-600 hover:bg-accent-400 focus-visible:bg-accent-400 focus-visible:outline-none"
     :class="horizontal ? 'h-1.5 w-full cursor-row-resize' : 'h-full w-1.5 cursor-col-resize'"
     @pointerdown="start" @keydown="keyboard" />
 </template>

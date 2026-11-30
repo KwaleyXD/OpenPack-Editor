@@ -12,6 +12,7 @@ import { getCanvasTransform, zoomAtPoint } from "../../logic/viewportLogic";
 import { frameLayers, getFrameRect, onionFrameSteps, readFrame, writeFrame } from "../../logic/animationLogic";
 import { DEFAULT_TEXTURE_BY_PATH } from "../../logic/assetManifest";
 import { textureSource } from "../../logic/numberedTextureGroups";
+import PixelIcon from "../PixelIcon.vue";
 import { parsePngToGrid } from "../../engine/imageLoader";
 import { applySelection, copySelection, magicSelection, rectangleSelection, selectionPath, type PixelClipboard, type Selection } from "../../logic/selectionLogic";
 import {
@@ -756,11 +757,11 @@ watch(() => [
       <label v-if="tileMode" class="flex items-center gap-1">
         <span>Tile opacity {{ tileMaskOpacity }}%</span>
         <input v-model.number="tileMaskOpacity" type="range" min="0" max="100" step="1"
-          aria-label="Tile mask opacity" :aria-valuetext="`${tileMaskOpacity}%`" class="w-16 accent-sky-400" />
+          aria-label="Tile mask opacity" :aria-valuetext="`${tileMaskOpacity}%`" class="w-16 accent-accent-400" />
       </label>
-      <button type="button" aria-label="Zoom out" class="rounded px-2 py-1 hover:bg-zinc-700" @click="setZoom(zoomLevel / 1.25)">-</button>
+      <button type="button" aria-label="Zoom out" title="Zoom out" class="pixel-button-square rounded px-2 py-1 hover:bg-zinc-700" @click="setZoom(zoomLevel / 1.25)"><PixelIcon name="minus" /></button>
       <output aria-label="Zoom level" class="min-w-12 text-center">{{ zoomReadout }}</output>
-      <button type="button" aria-label="Zoom in" class="rounded px-2 py-1 hover:bg-zinc-700" @click="setZoom(zoomLevel * 1.25)">+</button>
+      <button type="button" aria-label="Zoom in" title="Zoom in" class="pixel-button-square rounded px-2 py-1 hover:bg-zinc-700" @click="setZoom(zoomLevel * 1.25)"><PixelIcon name="plus" /></button>
       <button type="button" class="rounded px-2 py-1 hover:bg-zinc-700" @click="resetView">Reset view</button>
     </div>
   </div>
