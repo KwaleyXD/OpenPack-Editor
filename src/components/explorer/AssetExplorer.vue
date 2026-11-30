@@ -119,7 +119,7 @@ async function selectTexture(itemId: string) {
 </script>
 
 <template>
-  <section class="flex h-full min-h-0 flex-col text-zinc-100">
+  <section class="flex h-full min-h-0 flex-col text-zinc-900">
     <h2 class="sr-only">Texture assets</h2>
     <div class="flex shrink-0 items-center gap-1 border-b border-zinc-600/80 p-2">
       <label class="min-w-0 flex-1">
@@ -141,23 +141,23 @@ async function selectTexture(itemId: string) {
         Clear
       </button>
     </div>
-    <p v-if="packStore.pendingItemId" role="status" class="p-2 text-xs text-zinc-400">
+    <p v-if="packStore.pendingItemId" role="status" class="p-2 text-xs text-zinc-800">
       Loading texture...
     </p>
-    <p v-if="packStore.selectionError" role="alert" class="break-words p-2 text-xs text-red-400">
+    <p v-if="packStore.selectionError" role="alert" class="break-words p-2 text-xs text-red-900">
       {{ packStore.selectionError }}
     </p>
 
     <div
       v-if="packStore.categories.length === 0"
-      class="p-3 text-xs text-zinc-400"
+      class="p-3 text-xs text-zinc-800"
     >
       No textures loaded
     </div>
     <p
       v-else-if="filteredCategories.length === 0"
       role="status"
-      class="p-3 text-xs text-zinc-400"
+      class="p-3 text-xs text-zinc-800"
     >
       No textures match your search
     </p>

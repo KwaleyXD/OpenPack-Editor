@@ -18,7 +18,7 @@ function showSettings() {
 </script>
 
 <template>
-  <nav aria-label="Project actions" class="flex h-full w-full min-w-0 flex-col items-center gap-2 border-r border-zinc-600 bg-[#292929] py-3 text-zinc-100">
+  <nav aria-label="Project actions" class="flex h-full w-full min-w-0 flex-col items-center gap-2 border-r border-zinc-600 py-3 text-zinc-900">
     <button type="button" aria-label="Create new pack" title="Create new pack" class="pixel-button-square rounded p-3 hover:bg-gray-700 focus-visible:outline focus-visible:outline-accent-400" @click="modal = 'new-pack'">
       <PixelIcon name="new-pack" />
     </button>
@@ -37,7 +37,7 @@ function showSettings() {
     <button type="button" aria-label="Export Pack" title="Export Pack" class="pixel-button-square rounded p-3 hover:bg-gray-700 focus-visible:outline focus-visible:outline-accent-400" @click="modal = 'export'; message = ''">
       <PixelIcon name="export" />
     </button>
-    <p v-if="message" role="status" class="break-words px-1 text-center text-[10px] text-zinc-300">{{ message }}</p>
+    <p v-if="message" role="status" class="break-words px-1 text-center text-[10px] text-zinc-800">{{ message }}</p>
   </nav>
   <ResizeModal v-if="modal === 'resize'" @close="modal = null" @resized="message = `Active texture resized to ${store.frameWidth} by ${store.frameHeight}.`" />
   <NewPackModal v-if="modal === 'new-pack'" @close="modal = null" @created="message = 'New pack created.'" />

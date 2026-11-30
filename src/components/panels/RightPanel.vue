@@ -108,11 +108,11 @@ const tools: ReadonlyArray<{ id: DrawingTool; name: string }> = [
 </script>
 
 <template>
-  <div class="space-y-4 bg-[#333333] p-2 text-zinc-100">
-    <p v-if="store.persistenceError" role="alert" class="break-words text-xs text-red-400">
+  <div class="space-y-4 p-2 text-zinc-900">
+    <p v-if="store.persistenceError" role="alert" class="break-words text-xs text-red-900">
       {{ store.persistenceError }}
     </p>
-    <section aria-label="Minimap preview" class="flex flex-col items-center gap-2 rounded border border-zinc-600 bg-[#292929] p-2">
+    <section aria-label="Minimap preview" class="flex flex-col items-center gap-2 rounded border border-zinc-600 bg-[#292929] p-2 text-zinc-100">
       <h2 class="text-xs font-semibold">Preview</h2>
       <button
         type="button" aria-label="Expand texture preview" :aria-expanded="previewExpanded"
@@ -171,7 +171,7 @@ const tools: ReadonlyArray<{ id: DrawingTool; name: string }> = [
         :disabled="!store.selection"
         class="mt-1 w-full rounded border border-zinc-500 p-1.5 text-xs hover:bg-zinc-700 focus-visible:outline focus-visible:outline-accent-400 disabled:opacity-40"
         @click="store.clearSelection()">Deselect selection</button>
-      <p v-if="store.selectionToolError" role="alert" class="mt-1 text-xs text-red-400">{{ store.selectionToolError }}</p>
+      <p v-if="store.selectionToolError" role="alert" class="mt-1 text-xs text-red-900">{{ store.selectionToolError }}</p>
       <div v-if="store.activeTool === 'shade'" class="mt-2 flex gap-1" aria-label="Shading mode">
         <button
           type="button" aria-label="Lighten pixels" :aria-pressed="store.shadeMode === 'lighten'"
@@ -267,7 +267,7 @@ const tools: ReadonlyArray<{ id: DrawingTool; name: string }> = [
         Onion skin: {{ ['Off', 'Previous frame', 'Previous and next frames', 'Next frame'][store.onionSkinRange] }}
         <input v-model.number="store.onionSkinRange" aria-label="Onion skin range" type="range" min="0" max="3" step="1" class="mt-1 w-full" />
       </label>
-      <p class="mt-1 text-[10px] text-zinc-400">1: previous; 2: both; 3: next. Animation frames only; previews and exports stay clean.</p>
+      <p class="mt-1 text-[10px] text-zinc-800">1: previous; 2: both; 3: next. Animation frames only; previews and exports stay clean.</p>
     </section>
 
     <ColorPickerPanel />

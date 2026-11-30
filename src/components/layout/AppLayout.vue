@@ -54,7 +54,7 @@ onBeforeUnmount(() => observer?.disconnect());
     :style="{ gridTemplateColumns: `${navigationSize}px 6px ${explorerSize}px 6px minmax(0,1fr) 6px ${toolsSize}px` }"
   >
     <header
-      class="col-span-7 flex min-w-0 items-center gap-2 border-b border-zinc-600 bg-[#3a3a3a] px-3"
+      class="pixel-panel col-span-7 flex min-w-0 items-center gap-2 border-b border-zinc-600 px-3"
     >
       <img :src="'./logo.png'" alt="OpenPack Studio" class="h-6 w-6 shrink-0 [image-rendering:pixelated]" />
       <slot name="header">
@@ -65,7 +65,7 @@ onBeforeUnmount(() => observer?.disconnect());
 
     <aside
       aria-label="Primary navigation"
-      class="row-start-2 min-h-0 overflow-y-auto border-r border-zinc-600 bg-[#333333]"
+      class="pixel-panel row-start-2 min-h-0 overflow-y-auto border-r border-zinc-600"
     >
       <slot name="primary-sidebar" />
     </aside>
@@ -74,7 +74,7 @@ onBeforeUnmount(() => observer?.disconnect());
       class="row-start-2" @update:model-value="navigationWidth = $event" @change="saveSizes" />
     <aside
       aria-label="Asset explorer"
-      class="row-start-2 min-h-0 overflow-y-auto border-r border-zinc-600 bg-[#3a3a3a]"
+      class="pixel-panel row-start-2 min-h-0 overflow-y-auto border-r border-zinc-600"
     >
       <slot name="asset-explorer" />
     </aside>
@@ -92,7 +92,7 @@ onBeforeUnmount(() => observer?.disconnect());
       class="row-start-2" @update:model-value="toolsWidth = $event" @change="saveSizes" />
     <aside
       aria-label="Tools and layers"
-      class="row-start-2 min-h-0 overflow-y-auto border-l border-zinc-600 bg-[#3a3a3a]"
+      class="pixel-panel row-start-2 min-h-0 overflow-y-auto border-l border-zinc-600"
     >
       <slot name="right-panel" />
     </aside>

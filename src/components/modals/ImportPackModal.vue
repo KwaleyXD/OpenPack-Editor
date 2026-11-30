@@ -49,7 +49,7 @@ async function importPack() {
         <input
           type="file"
           accept=".zip,application/zip"
-          class="mt-1 block w-full text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-zinc-700 file:px-3 file:py-2 file:text-zinc-100"
+          class="mt-1 block w-full text-xs text-zinc-300"
           :disabled="importing"
           @change="selectFile"
         />

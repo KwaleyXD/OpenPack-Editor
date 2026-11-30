@@ -78,7 +78,7 @@ function deletePalette(id: string) {
     <label class="block text-xs">
       Built-in palette
       <select
-        v-model="selectedPreset" class="mt-1 w-full rounded border border-zinc-600 bg-zinc-800 p-1 text-xs"
+        v-model="selectedPreset" class="mt-1 w-full rounded border border-zinc-600 bg-zinc-800 p-1 text-xs text-zinc-100"
         @change="selectedCustomPaletteId = ''"
       >
         <option v-for="preset in PALETTE_PRESETS" :key="preset.id" :value="preset.id">{{ preset.name }}</option>
@@ -121,7 +121,7 @@ function deletePalette(id: string) {
     </div>
     <div aria-label="Recent colors">
       <div class="mb-1 flex items-center justify-between">
-        <h3 class="text-xs text-zinc-400">Recent colors</h3>
+        <h3 class="text-xs text-zinc-800">Recent colors</h3>
         <button
           v-if="store.recentColors.length"
           type="button" aria-label="Clear recent colors" title="Clear recent colors"
@@ -149,7 +149,7 @@ function deletePalette(id: string) {
       <input
         v-model="hexInput" type="text" spellcheck="false"
         :aria-invalid="!!inputError" aria-describedby="color-input-error"
-        class="mt-1 w-full rounded border border-zinc-600 bg-zinc-800 p-1 font-mono text-xs"
+        class="mt-1 w-full rounded border border-zinc-600 bg-zinc-800 p-1 font-mono text-xs text-zinc-100"
         @change="commitHex" @keydown.enter.prevent="commitHex"
       />
     </label>
@@ -158,19 +158,19 @@ function deletePalette(id: string) {
         {{ field.label }}
         <input
           :value="channels[field.key]" type="number" min="0" max="255" step="1"
-          class="w-full rounded border border-zinc-600 bg-zinc-800 p-1"
+          class="w-full rounded border border-zinc-600 bg-zinc-800 p-1 text-zinc-100"
           @change="setChannel(field.key, $event)"
         />
       </label>
     </div>
-    <p v-if="inputError" id="color-input-error" role="alert" class="text-xs text-red-400">{{ inputError }}</p>
+    <p v-if="inputError" id="color-input-error" role="alert" class="text-xs text-red-900">{{ inputError }}</p>
     <form class="space-y-1" @submit.prevent="savePalette">
       <label class="block text-xs">
         Custom palette name
-        <input v-model="paletteName" class="mt-1 w-full rounded border border-zinc-600 bg-zinc-800 p-1" maxlength="80" />
+        <input v-model="paletteName" class="mt-1 w-full rounded border border-zinc-600 bg-zinc-800 p-1 text-zinc-100" maxlength="80" />
       </label>
       <button type="submit" class="w-full rounded border border-zinc-600 p-1 text-xs hover:bg-zinc-700">Save recent colors as palette</button>
     </form>
-    <p v-if="store.paletteError" role="alert" class="text-xs text-red-400">{{ store.paletteError }}</p>
+    <p v-if="store.paletteError" role="alert" class="text-xs text-red-900">{{ store.paletteError }}</p>
   </section>
 </template>

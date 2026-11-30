@@ -8,6 +8,7 @@
   background: #292929;
   color: #f4f4f4;
   --pixel-accent: #5eff00;
+  --pixel-panel-gray: #909090;
   accent-color: #00bd00;
 }
 
@@ -48,7 +49,13 @@ canvas {
   image-rendering: pixelated;
 }
 
-button:not(.pixel-button-plain) {
+.pixel-panel {
+  background-color: var(--pixel-panel-gray);
+  color: #181818;
+}
+
+button:not(.pixel-button-plain),
+input[type="file"]::file-selector-button {
   box-sizing: border-box;
   min-width: 32px;
   height: 32px;
@@ -60,6 +67,12 @@ button:not(.pixel-button-plain) {
   color: #181818;
   line-height: 1.15;
   image-rendering: pixelated;
+}
+
+input[type="file"]::file-selector-button {
+  margin-right: 12px;
+  font: inherit;
+  cursor: pointer;
 }
 
 button.pixel-button-square:not(.pixel-button-plain) {
@@ -74,15 +87,18 @@ button.pixel-button-row:not(.pixel-button-plain) {
   padding: 2px 6px;
 }
 
-button:not(.pixel-button-plain):not(:disabled):hover {
+button:not(.pixel-button-plain):not(:disabled):hover,
+input[type="file"]:not(:disabled)::file-selector-button:hover {
   border-image-source: url("./assets/button-wide-hover.png");
 }
 
-button:not(.pixel-button-plain):not(:disabled):active {
+button:not(.pixel-button-plain):not(:disabled):active,
+input[type="file"]:not(:disabled)::file-selector-button:active {
   border-image-source: url("./assets/button-wide-pressed.png");
 }
 
-button:not(.pixel-button-plain):not(:disabled):hover:active {
+button:not(.pixel-button-plain):not(:disabled):hover:active,
+input[type="file"]:not(:disabled)::file-selector-button:hover:active {
   border-image-source: url("./assets/button-wide-hover-pressed.png");
 }
 
@@ -116,7 +132,8 @@ button.pixel-tool-button[aria-pressed="true"] > .pixel-icon {
   transform: translate(2px, 2px);
 }
 
-button:not(.pixel-button-plain):focus-visible {
+button:not(.pixel-button-plain):focus-visible,
+input[type="file"]:focus-visible {
   outline: 2px solid var(--pixel-accent);
   outline-offset: 1px;
 }
@@ -125,7 +142,8 @@ button.pixel-tool-button:not(.pixel-button-plain)[aria-pressed="true"]:focus-vis
   box-shadow: 0 0 0 2px #e5e5e5;
 }
 
-button:not(.pixel-button-plain):disabled {
+button:not(.pixel-button-plain):disabled,
+input[type="file"]:disabled::file-selector-button {
   cursor: not-allowed;
   opacity: 0.5;
 }
