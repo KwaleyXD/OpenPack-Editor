@@ -9,6 +9,7 @@ import PanelResizer from "../layout/PanelResizer.vue";
 import { DEFAULT_TEXTURE_BY_PATH } from "../../logic/assetManifest";
 import { getTexturePath } from "../../logic/texturePaths";
 import PixelIcon from "../PixelIcon.vue";
+import ExternalEditorControls from "./ExternalEditorControls.vue";
 
 const store = usePackStore();
 const previewExpanded = ref(false);
@@ -133,6 +134,7 @@ const tools: ReadonlyArray<{ id: DrawingTool; name: string }> = [
         class="w-full rounded border border-zinc-600 p-1 text-xs hover:bg-zinc-700 disabled:opacity-40"
         @click="openReset">{{ store.importedPackId ? 'Reset texture to imported original' : 'Reset texture to default' }}</button>
     </section>
+    <ExternalEditorControls />
     <ModalDialog v-if="resetItem" :title="resetItem.importedPackId ? 'Reset texture to imported original' : 'Reset texture to default'" @close="closeReset">
       <div class="space-y-4">
         <p class="text-sm">Restore {{ resetItem.name }} to its {{ resetItem.importedPackId ? 'imported original' : 'bundled Minecraft default' }}?</p>
