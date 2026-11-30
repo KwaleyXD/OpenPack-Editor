@@ -133,14 +133,20 @@ Project edits are autosaved in this browser's localStorage under `openpack_save`
 Use the same browser and origin to restore them. Storage errors appear in the
 right panel. Cached edited textures can be reopened without their source PNGs.
 
-ZIP exports currently use legacy pack format 34; that is not a guarantee of
-compatibility with Minecraft 26.3. The export engine accepts a format override.
+Choose **Export Pack** to open the export dialog. **Target Minecraft Version**
+defaults to Minecraft 1.21–1.21.1 (format 34); choose a preset or **Custom** for
+manual legacy `pack_format` or modern `min_format` / `max_format` numbers.
+The description and exact `pack.mcmeta` preview update live. Version selection
+and custom settings are autosaved with the project. Choose **Download ZIP**
+to export; selecting a format does not guarantee that the textures themselves
+are compatible with that Minecraft version.
 
 Choose **Import pack** to replace the current project with a `.zip` resource
 pack. Every PNG under `assets/<namespace>/textures/` is added to the asset
 explorer with its original dimensions and animation metadata. Select textures
 individually to edit them. Export keeps the imported pack's other files and
-metadata, replacing only textures that have been edited. The source ZIP is
+texture metadata, replacing edited textures and writing the root `pack.mcmeta`
+shown in the export dialog. The source ZIP is
 stored in browser/Electron IndexedDB; the project save references that archive,
 so both must remain available in the same browser origin or desktop app.
 

@@ -351,6 +351,20 @@ describe("PNG and ZIP export", () => {
       .toEqual(pngBytes);
   });
 
+  it("replaces imported root metadata with the exact preview for explicit export settings", async () => {
+    const source = new JSZip();
+    source.file("pack.mcmeta", '{"pack":{"pack_format":42,"description":"Original"}}');
+    source.file("assets/example/models/item/test.json", '{"kept":true}');
+    const options = { minFormat: 65, maxFormat: 69 };
+    const preview = buildPackMcmeta({ packName: "Imported", description: "Updated", ...options });
+    const result = await buildPackZip(
+      "Imported", [], options, "Updated", await source.generateAsync({ type: "blob" }),
+    );
+    const zip = await JSZip.loadAsync(await result.arrayBuffer());
+    expect(await zip.file("pack.mcmeta")!.async("string")).toBe(preview);
+    expect(await zip.file("assets/example/models/item/test.json")!.async("string")).toBe('{"kept":true}');
+  });
+
   it("exports nested entity, GUI, and animated texture paths with exact metadata sidecars", async () => {
     const metadata = '{"animation":{"frametime":2,"interpolate":true}}';
     const blob = await buildPackZip("Pack", [

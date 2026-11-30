@@ -219,7 +219,8 @@ export async function buildPackZip(
   packIcon?: Blob,
 ): Promise<Blob> {
   const zip = sourceArchive ? await JSZip.loadAsync(sourceArchive) : new JSZip();
-  if (!sourceArchive || !zip.file("pack.mcmeta")) {
+  // Explicit settings replace imported metadata; numeric callers retain source metadata.
+  if (typeof packFormatOrOptions !== "number" || !sourceArchive || !zip.file("pack.mcmeta")) {
     const formatOptions = typeof packFormatOrOptions === "number"
       ? { packFormat: packFormatOrOptions }
       : packFormatOrOptions;

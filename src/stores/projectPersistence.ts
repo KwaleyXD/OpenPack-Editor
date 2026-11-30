@@ -2,11 +2,16 @@ import type { Layer } from "../engine/canvasEngine";
 import type { TextureCategory } from "./packState";
 import { getTextureAnimation } from "../logic/assetManifest";
 import { getCategoryId, sortTextures } from "../logic/textureSorter";
+import { PACK_FORMAT_PRESETS } from "../engine/exportEngine";
 
 interface ProjectData {
   packName: string;
   packDescription: string;
   packFormat: number;
+  exportPresetId: string;
+  customFormatMode: "legacy" | "modern";
+  customMinFormat: number;
+  customMaxFormat: number;
   packIconDataUrl: string | null;
   importedPackId: string | null;
   categories: TextureCategory[];
@@ -68,6 +73,10 @@ export function serializeProject(project: ProjectData): string {
     packName: project.packName,
     packDescription: project.packDescription,
     packFormat: project.packFormat,
+    exportPresetId: project.exportPresetId,
+    customFormatMode: project.customFormatMode,
+    customMinFormat: project.customMinFormat,
+    customMaxFormat: project.customMaxFormat,
     packIconDataUrl: project.packIconDataUrl,
     importedPackId: project.importedPackId,
     categories: project.categories.map((category) => ({
@@ -98,6 +107,14 @@ export function parseProject(serialized: string): ProjectData {
     (value.importedPackId !== undefined && value.importedPackId !== null && typeof value.importedPackId !== "string") ||
     (value.packFormat !== undefined &&
       (typeof value.packFormat !== "number" || !Number.isSafeInteger(value.packFormat) || value.packFormat <= 0)) ||
+    (value.exportPresetId !== undefined &&
+      (typeof value.exportPresetId !== "string" ||
+        !PACK_FORMAT_PRESETS.some(({ id }) => id === value.exportPresetId))) ||
+    (value.customFormatMode !== undefined && value.customFormatMode !== "legacy" && value.customFormatMode !== "modern") ||
+    (value.customMinFormat !== undefined &&
+      (typeof value.customMinFormat !== "number" || !Number.isFinite(value.customMinFormat))) ||
+    (value.customMaxFormat !== undefined &&
+      (typeof value.customMaxFormat !== "number" || !Number.isFinite(value.customMaxFormat))) ||
     typeof value.activeItemId !== "string" ||
     typeof value.activeLayerIndex !== "number" || !Number.isInteger(value.activeLayerIndex) ||
     typeof value.onionSkinRange !== "number" || !Number.isInteger(value.onionSkinRange) ||
@@ -142,6 +159,12 @@ export function parseProject(serialized: string): ProjectData {
     packName: value.packName,
     packDescription: value.packDescription,
     packFormat: typeof value.packFormat === "number" ? value.packFormat : 34,
+    exportPresetId: typeof value.exportPresetId === "string" ? value.exportPresetId :
+      PACK_FORMAT_PRESETS.find((preset) =>
+        preset.kind === "legacy" && preset.packFormat === (value.packFormat ?? 34))?.id ?? "custom",
+    customFormatMode: value.customFormatMode === "modern" ? "modern" : "legacy",
+    customMinFormat: typeof value.customMinFormat === "number" ? value.customMinFormat : 65,
+    customMaxFormat: typeof value.customMaxFormat === "number" ? value.customMaxFormat : 69,
     packIconDataUrl: typeof value.packIconDataUrl === "string" ? value.packIconDataUrl : null,
     importedPackId: typeof value.importedPackId === "string" ? value.importedPackId : null,
     categories: sortedCategories,

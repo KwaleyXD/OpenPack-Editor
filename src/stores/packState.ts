@@ -5,7 +5,7 @@ import { DEFAULT_TEXTURE_PATHS, DEFAULT_TEXTURE_BY_PATH, getTextureAnimation } f
 import { getTexturePath } from "../logic/texturePaths";
 import { initGrid, type Layer, type PixelColor } from "../engine/canvasEngine";
 import { CANVAS_ANCHORS, resizeLayer, resizeLayerNearestNeighbor, type CanvasAnchor } from "../logic/canvasResize";
-import type { EditedTexture } from "../engine/exportEngine";
+import { PACK_FORMAT_PRESETS, type EditedTexture, type PackMcmetaFormatOptions } from "../engine/exportEngine";
 import type { DrawingTool, ShadeMode } from "../logic/toolLogic";
 import { parsePngToGrid } from "../engine/imageLoader";
 import { parseProject, serializeProject } from "./projectPersistence";
@@ -74,6 +74,10 @@ const definePackStore = defineStore("pack", {
     packName: "My Custom Pack",
     packDescription: "Made in OpenPack Editor",
     packFormat: 34,
+    exportPresetId: "1.21",
+    customFormatMode: "legacy" as "legacy" | "modern",
+    customMinFormat: 65,
+    customMaxFormat: 69,
     packIconDataUrl: null as string | null,
     importedPackId: null as string | null,
     width: 16,
@@ -183,6 +187,22 @@ const definePackStore = defineStore("pack", {
           };
         }),
 
+    exportFormatOptions(state): PackMcmetaFormatOptions {
+      const preset = PACK_FORMAT_PRESETS.find(({ id }) => id === state.exportPresetId);
+      if (!preset) throw new Error("Select a valid Minecraft version preset.");
+      if (preset.kind === "modern") {
+        return { minFormat: preset.minFormat, maxFormat: preset.maxFormat };
+      }
+      if (preset.kind === "custom" && state.customFormatMode === "modern") {
+        return {
+          packFormat: state.packFormat,
+          minFormat: state.customMinFormat,
+          maxFormat: state.customMaxFormat,
+        };
+      }
+      return { packFormat: state.packFormat };
+    },
+
     categoryProgress:
       (state) =>
       (categoryId: string): CategoryProgress => {
@@ -212,6 +232,12 @@ const definePackStore = defineStore("pack", {
   },
 
   actions: {
+    selectExportPreset(presetId: string) {
+      const preset = PACK_FORMAT_PRESETS.find(({ id }) => id === presetId);
+      if (!preset) throw new Error("Select a valid Minecraft version preset.");
+      this.exportPresetId = preset.id;
+      if (preset.kind === "legacy") this.packFormat = preset.packFormat;
+    },
     async resetActiveTexture(itemId: string): Promise<boolean> {
       if (this.pendingItemId || itemId !== this.activeItemId) {
         throw new Error("Select the texture to reset and wait for it to finish loading.");
@@ -812,6 +838,10 @@ const definePackStore = defineStore("pack", {
     },
 
     loadTextures(filePaths: readonly string[]) {
+      this.exportPresetId = "1.21";
+      this.customFormatMode = "legacy";
+      this.customMinFormat = 65;
+      this.customMaxFormat = 69;
       this.selectionRequestId += 1;
       this.pendingItemId = "";
       this.selectionError = "";
@@ -968,6 +998,7 @@ export const usePackStore = Object.assign(
       watch(
         () => [
           store.packName, store.packDescription, store.packFormat, store.packIconDataUrl,
+          store.exportPresetId, store.customFormatMode, store.customMinFormat, store.customMaxFormat,
           store.activeItemId, store.activeLayerIndex, store.activeFrameIndex, store.onionSkinRange, store.renderRevision,
         ],
         scheduleSave,

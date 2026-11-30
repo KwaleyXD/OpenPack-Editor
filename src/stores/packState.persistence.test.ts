@@ -57,6 +57,48 @@ describe("local project persistence", () => {
     expect(saved.canvasLayers[0].data[1][1]).toBe("#abcdef80");
   });
 
+  it("autosaves version and custom settings without any pixel changes", async () => {
+    const store = createStore();
+    store.selectExportPreset("custom");
+    store.customFormatMode = "modern";
+    store.customMinFormat = 64;
+    store.customMaxFormat = 69;
+    store.packFormat = 42;
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(1000);
+    const restored = createStore();
+    expect(restored.exportPresetId).toBe("custom");
+    expect(restored.customFormatMode).toBe("modern");
+    expect(restored.exportFormatOptions).toEqual({ packFormat: 42, minFormat: 64, maxFormat: 69 });
+    store.selectExportPreset("1.21.9+");
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(restored.loadProjectLocal()).toBe(true);
+    expect(restored.exportPresetId).toBe("1.21.9+");
+    expect(restored.exportFormatOptions).toEqual({ minFormat: 65, maxFormat: 69 });
+  });
+
+  it("migrates older saves without losing legacy format overrides", () => {
+    const store = createStore();
+    store.saveProjectLocal();
+    const saved = JSON.parse(localStorage.getItem("openpack_save")!);
+    delete saved.exportPresetId;
+    delete saved.customFormatMode;
+    delete saved.customMinFormat;
+    delete saved.customMaxFormat;
+    for (const [format, preset] of [[34, "1.21"], [42, "custom"], [46, "1.21.4"]] as const) {
+      saved.packFormat = format;
+      localStorage.setItem("openpack_save", JSON.stringify(saved));
+      expect(store.loadProjectLocal()).toBe(true);
+      expect(store.exportPresetId).toBe(preset);
+      expect(store.exportFormatOptions).toEqual({ packFormat: format });
+    }
+    saved.exportPresetId = "not-a-version";
+    localStorage.setItem("openpack_save", JSON.stringify(saved));
+    expect(store.loadProjectLocal()).toBe(false);
+    expect(store.persistenceError).toContain("invalid");
+  });
+
   it("includes the unswitched active edit in categories without modifying the live cache", async () => {
     const store = createStore();
     store.loadTextures(["block/stone.png"]);

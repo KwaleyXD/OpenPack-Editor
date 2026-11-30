@@ -3,12 +3,13 @@ import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PrimarySidebar from "./PrimarySidebar.vue";
 import { usePackStore } from "../../stores/packState";
-import { buildPackZip } from "../../engine/exportEngine";
+import { buildPackZip, buildPackMcmeta } from "../../engine/exportEngine";
 import { initGrid } from "../../engine/canvasEngine";
 import { importResourcePack } from "../../logic/packImporter";
 import AssetExplorer from "../explorer/AssetExplorer.vue";
 
-vi.mock("../../engine/exportEngine", () => ({
+vi.mock("../../engine/exportEngine", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../engine/exportEngine")>(),
   buildPackZip: vi.fn(),
   packIconDataUrlToBlob: vi.fn((dataUrl: string) => new Blob([dataUrl], { type: "image/png" })),
 }));
@@ -72,9 +73,14 @@ describe("PrimarySidebar", () => {
     store.markItemEdited(store.activeItemId);
     vi.mocked(buildPackZip).mockResolvedValue(new Blob());
     await wrapper.get('button[aria-label="Export Pack"]').trigger("click");
+    expect(buildPackZip).not.toHaveBeenCalled();
+    expect(wrapper.get('[aria-label="pack.mcmeta preview"]').text()).toBe(
+      buildPackMcmeta({ packName: "Test Pack", packFormat: 34, description: "Test description" }),
+    );
+    await wrapper.get("form").trigger("submit");
     await flushPromises();
     expect(buildPackZip).toHaveBeenCalledWith(
-      "Test Pack", store.getEditedItems(), 34, "Test description",
+      "Test Pack", store.getEditedItems(), { packFormat: 34 }, "Test description", undefined, undefined,
     );
     expect(wrapper.get('[role="status"]').text()).toContain("download started");
   });
@@ -88,9 +94,10 @@ describe("PrimarySidebar", () => {
     store.packIconDataUrl = "data:image/png;base64,AAAA";
     vi.mocked(buildPackZip).mockResolvedValue(new Blob());
     await wrapper.get('button[aria-label="Export Pack"]').trigger("click");
+    await wrapper.get("form").trigger("submit");
     await flushPromises();
     expect(buildPackZip).toHaveBeenCalledWith(
-      store.packName, store.getEditedItems(), store.packFormat, store.packDescription,
+      store.packName, store.getEditedItems(), { packFormat: store.packFormat }, store.packDescription,
       undefined, expect.objectContaining({ type: "image/png" }),
     );
   });
@@ -279,10 +286,11 @@ describe("PrimarySidebar", () => {
     vi.mocked(buildPackZip).mockImplementation(() => new Promise((_resolve, reject) => {
       rejectExport = reject;
     }));
-    const button = wrapper.get('button[aria-label="Export Pack"]');
-    await button.trigger("click");
+    await wrapper.get('button[aria-label="Export Pack"]').trigger("click");
+    const button = wrapper.get('button[type="submit"]');
+    await wrapper.get("form").trigger("submit");
     expect(button.attributes("disabled")).toBeDefined();
-    await button.trigger("click");
+    await wrapper.get("form").trigger("submit");
     expect(buildPackZip).toHaveBeenCalledOnce();
     rejectExport(new Error("Encoding failed"));
     await flushPromises();
@@ -295,7 +303,80 @@ describe("PrimarySidebar", () => {
     store.loadTextures(["stone.png"]);
     store.markItemEdited("stone.png");
     await wrapper.get('button[aria-label="Export Pack"]').trigger("click");
+    await wrapper.get("form").trigger("submit");
     expect(wrapper.get('[role="alert"]').text()).toContain("no saved pixel data");
     expect(buildPackZip).not.toHaveBeenCalled();
+  });
+
+  it("updates the preview and export options for modern presets and description changes", async () => {
+    const { store, wrapper } = mountSidebar();
+    vi.mocked(buildPackZip).mockResolvedValue(new Blob());
+    await wrapper.get('button[aria-label="Export Pack"]').trigger("click");
+    const dropdown = wrapper.get("select");
+    expect(dropdown.element.value).toBe("1.21");
+    await dropdown.setValue("1.21.9+");
+    await wrapper.get("textarea").setValue("Modern description");
+    const options = { minFormat: 65, maxFormat: 69 };
+    const expected = buildPackMcmeta({
+      packName: store.packName, description: "Modern description", ...options,
+    });
+    expect(wrapper.get('[aria-label="pack.mcmeta preview"]').text()).toBe(expected);
+    expect(wrapper.find('input[type="number"]').exists()).toBe(false);
+    await wrapper.get("form").trigger("submit");
+    expect(buildPackZip).toHaveBeenCalledWith(
+      store.packName, [], options, "Modern description", undefined, undefined,
+    );
+    expect(wrapper.find("dialog").exists()).toBe(false);
+  });
+
+  it("supports legacy overrides and custom cross-version ranges, blocking invalid previews", async () => {
+    const { store, wrapper } = mountSidebar();
+    store.packFormat = 42;
+    await wrapper.get('button[aria-label="Export Pack"]').trigger("click");
+    expect(wrapper.get("select").element.value).toBe("custom");
+    expect(wrapper.get('[aria-label="pack.mcmeta preview"]').text()).toContain('"pack_format": 42');
+    await wrapper.findAll("select")[1].setValue("modern");
+    const inputs = wrapper.findAll('input[type="number"]');
+    await inputs[1].setValue("64");
+    await inputs[2].setValue("69");
+    expect(JSON.parse(wrapper.get('[aria-label="pack.mcmeta preview"]').text()).pack).toEqual({
+      pack_format: 42, min_format: 64, max_format: 69, description: store.packDescription,
+    });
+    await inputs[1].setValue("70");
+    expect(wrapper.get('[role="alert"]').text()).toContain("greater than maxFormat");
+    expect(wrapper.get('button[type="submit"]').attributes("disabled")).toBeDefined();
+    await wrapper.get("form").trigger("submit");
+    expect(buildPackZip).not.toHaveBeenCalled();
+    await inputs[1].setValue("65");
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.get('button[type="submit"]').attributes("disabled")).toBeUndefined();
+  });
+
+  it("cancels export without downloading and retains the project version selection", async () => {
+    const { store, wrapper } = mountSidebar();
+    await wrapper.get('button[aria-label="Export Pack"]').trigger("click");
+    await wrapper.get("select").setValue("1.21.4");
+    await wrapper.get("dialog").trigger("cancel");
+    expect(buildPackZip).not.toHaveBeenCalled();
+    expect(store.exportPresetId).toBe("1.21.4");
+    await wrapper.get('button[aria-label="Export Pack"]').trigger("click");
+    expect(wrapper.get("select").element.value).toBe("1.21.4");
+    expect(wrapper.get('[aria-label="pack.mcmeta preview"]').text()).toContain('"pack_format": 46');
+  });
+
+  it("does not persist invalid manual inputs over the last valid format", async () => {
+    const { store, wrapper } = mountSidebar();
+    await wrapper.get('button[aria-label="Export Pack"]').trigger("click");
+    await wrapper.get("select").setValue("custom");
+    await wrapper.get('input[type="number"]').setValue("0");
+    expect(wrapper.get('[role="alert"]').text()).toContain("positive integers");
+    expect(wrapper.get('button[type="submit"]').attributes("disabled")).toBeDefined();
+    expect(store.packFormat).toBe(34);
+    expect(store.saveProjectLocal()).toBe(true);
+    expect(store.loadProjectLocal()).toBe(true);
+    expect(store.packFormat).toBe(34);
+    await wrapper.get('input[type="number"]').setValue("42");
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(store.packFormat).toBe(42);
   });
 });
