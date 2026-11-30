@@ -37,8 +37,8 @@ function resolveFilePath(request) {
     throw new Error("Live sync paths must stay strictly inside the resource pack folder.");
   }
   if (relativePath !== "pack.mcmeta" && relativePath !== "pack.png" &&
-    !/^assets\/(?:[^/\0:]+\/)+[^/\0:]+\.png$/.test(relativePath)) {
-    throw new Error("Live sync only supports pack.mcmeta, pack.png, and PNG files under assets/.");
+    !/^assets\/(?:[^/\0:]+\/)+[^/\0:]+\.png(?:\.mcmeta)?$/.test(relativePath)) {
+    throw new Error("Live sync only supports pack.mcmeta, pack.png, and PNG files or PNG metadata under assets/.");
   }
   const filePath = path.resolve(folderPath, relativePath);
   if (!filePath.startsWith(folderPath + path.sep)) {

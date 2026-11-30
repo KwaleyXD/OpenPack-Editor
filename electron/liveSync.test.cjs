@@ -103,6 +103,7 @@ test("accepts PNG files anywhere under assets/, not only textures/", async (t) =
   for (const relativePath of [
     "assets/minecraft/optifine/sky/world0/sky1.png",
     "assets/custompack/gui/title.png",
+    "assets/minecraft/textures/block/water_still.png.mcmeta",
     "assets\\minecraft\\textures\\Block\\Stone_Bricks.png",
   ]) {
     await f.invoke("writeFile", { folderPath: f.folderPath, relativePath, data: "png" });

@@ -3,6 +3,7 @@ import type { TextureCategory } from "./packState";
 import { getTextureAnimation } from "../logic/assetManifest";
 import { getCategoryId, sortTextures } from "../logic/textureSorter";
 import { PACK_FORMAT_PRESETS } from "../engine/exportEngine";
+import { initialLiveSyncState, type LiveSyncState } from "./liveSync";
 
 interface ProjectData {
   packName: string;
@@ -12,6 +13,7 @@ interface ProjectData {
   customFormatMode: "legacy" | "modern";
   customMinFormat: number;
   customMaxFormat: number;
+  liveSync?: Pick<LiveSyncState, "enabled" | "folderPath">;
   packIconDataUrl: string | null;
   importedPackId: string | null;
   categories: TextureCategory[];
@@ -77,6 +79,10 @@ export function serializeProject(project: ProjectData): string {
     customFormatMode: project.customFormatMode,
     customMinFormat: project.customMinFormat,
     customMaxFormat: project.customMaxFormat,
+    liveSync: {
+      enabled: project.liveSync?.enabled ?? false,
+      folderPath: project.liveSync?.folderPath ?? null,
+    },
     packIconDataUrl: project.packIconDataUrl,
     importedPackId: project.importedPackId,
     categories: project.categories.map((category) => ({
@@ -115,6 +121,10 @@ export function parseProject(serialized: string): ProjectData {
       (typeof value.customMinFormat !== "number" || !Number.isFinite(value.customMinFormat))) ||
     (value.customMaxFormat !== undefined &&
       (typeof value.customMaxFormat !== "number" || !Number.isFinite(value.customMaxFormat))) ||
+    (value.liveSync !== undefined && (!isRecord(value.liveSync) ||
+      typeof value.liveSync.enabled !== "boolean" ||
+      (value.liveSync.folderPath !== null &&
+        (typeof value.liveSync.folderPath !== "string" || !value.liveSync.folderPath.trim())))) ||
     typeof value.activeItemId !== "string" ||
     typeof value.activeLayerIndex !== "number" || !Number.isInteger(value.activeLayerIndex) ||
     typeof value.onionSkinRange !== "number" || !Number.isInteger(value.onionSkinRange) ||
@@ -165,6 +175,13 @@ export function parseProject(serialized: string): ProjectData {
     customFormatMode: value.customFormatMode === "modern" ? "modern" : "legacy",
     customMinFormat: typeof value.customMinFormat === "number" ? value.customMinFormat : 65,
     customMaxFormat: typeof value.customMaxFormat === "number" ? value.customMaxFormat : 69,
+    liveSync: {
+      ...initialLiveSyncState(),
+      ...(isRecord(value.liveSync) ? {
+        enabled: value.liveSync.enabled === true,
+        folderPath: typeof value.liveSync.folderPath === "string" ? value.liveSync.folderPath : null,
+      } : {}),
+    },
     packIconDataUrl: typeof value.packIconDataUrl === "string" ? value.packIconDataUrl : null,
     importedPackId: typeof value.importedPackId === "string" ? value.importedPackId : null,
     categories: sortedCategories,

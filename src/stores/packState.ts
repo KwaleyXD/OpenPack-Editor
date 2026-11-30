@@ -14,9 +14,11 @@ import { frameLayers, getFrameRect, readFrame, writeFrame, type FrameRect, type 
 import { groupNumberedTextures } from "../logic/numberedTextureGroups";
 import { applySelection, copySelection, type PixelClipboard, type Selection } from "../logic/selectionLogic";
 import { getSourceTextureBlob } from "./sourcePackStorage";
+import { createLiveSyncService, initialLiveSyncState } from "./liveSync";
 
 const HISTORY_LIMIT = 40;
 const LOCAL_SAVE_KEY = "openpack_save";
+const liveSyncServices = new WeakMap<object, ReturnType<typeof createLiveSyncService>>();
 
 interface FrameHistory {
   undo: string[];
@@ -78,6 +80,7 @@ const definePackStore = defineStore("pack", {
     customFormatMode: "legacy" as "legacy" | "modern",
     customMinFormat: 65,
     customMaxFormat: 69,
+    liveSync: initialLiveSyncState(),
     packIconDataUrl: null as string | null,
     importedPackId: null as string | null,
     width: 16,
@@ -232,6 +235,18 @@ const definePackStore = defineStore("pack", {
   },
 
   actions: {
+    async setLiveSyncEnabled(enabled: boolean) {
+      await liveSyncServices.get(this)?.setEnabled(enabled);
+    },
+    async linkLiveSyncFolder(folderPath?: string) {
+      await liveSyncServices.get(this)?.linkFolder(folderPath);
+    },
+    async syncFullPack() {
+      await liveSyncServices.get(this)?.syncFullPack();
+    },
+    async flushPendingSyncs() {
+      await liveSyncServices.get(this)?.flushPendingSyncs();
+    },
     selectExportPreset(presetId: string) {
       const preset = PACK_FORMAT_PRESETS.find(({ id }) => id === presetId);
       if (!preset) throw new Error("Select a valid Minecraft version preset.");
@@ -437,6 +452,7 @@ const definePackStore = defineStore("pack", {
           return true;
         }
         const project = parseProject(serialized);
+        liveSyncServices.get(this)?.invalidate();
         this.selectionRequestId += 1;
         this.$patch({
           ...project,
@@ -447,6 +463,7 @@ const definePackStore = defineStore("pack", {
           persistenceError: "",
         });
         this.frameHistories.clear();
+        void liveSyncServices.get(this)?.restart();
         return true;
       } catch (error) {
         this.persistenceError = `Unable to restore project locally: ${error instanceof Error ? error.message : String(error)}`;
@@ -838,6 +855,8 @@ const definePackStore = defineStore("pack", {
     },
 
     loadTextures(filePaths: readonly string[]) {
+      liveSyncServices.get(this)?.invalidate();
+      this.liveSync = initialLiveSyncState();
       this.exportPresetId = "1.21";
       this.customFormatMode = "legacy";
       this.customMinFormat = 65;
@@ -999,12 +1018,15 @@ export const usePackStore = Object.assign(
         () => [
           store.packName, store.packDescription, store.packFormat, store.packIconDataUrl,
           store.exportPresetId, store.customFormatMode, store.customMinFormat, store.customMaxFormat,
+          store.liveSync.enabled, store.liveSync.folderPath,
           store.activeItemId, store.activeLayerIndex, store.activeFrameIndex, store.onionSkinRange, store.renderRevision,
         ],
         scheduleSave,
         { flush: "post" },
       );
     });
+    const liveSyncService = createLiveSyncService(store);
+    liveSyncServices.set(store, liveSyncService);
     window.addEventListener("pagehide", flushSave);
     window.addEventListener("beforeunload", flushSave);
     document.addEventListener("visibilitychange", handleVisibility);
@@ -1012,6 +1034,8 @@ export const usePackStore = Object.assign(
     store.$dispose = () => {
       clearTimeout(timer);
       scope.stop();
+      liveSyncService.dispose();
+      liveSyncServices.delete(store);
       window.removeEventListener("pagehide", flushSave);
       window.removeEventListener("beforeunload", flushSave);
       document.removeEventListener("visibilitychange", handleVisibility);
