@@ -1,6 +1,7 @@
-const { app, BrowserWindow, protocol, net, shell } = require("electron");
+const { app, BrowserWindow, protocol, net, shell, dialog, ipcMain } = require("electron");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { registerLiveSyncHandlers } = require("./liveSync.cjs");
 
 // Serving dist/ from a custom origin keeps root-relative URLs (/assets, /vanilla_base)
 // working and gives localStorage a stable origin for autosave.
@@ -36,6 +37,7 @@ function createWindow() {
     icon: path.join(DIST_DIR, "logo.png"),
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -51,6 +53,17 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  registerLiveSyncHandlers({
+    app,
+    dialog,
+    ipcMain,
+    isTrustedSender: (event) => {
+      if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
+        !BrowserWindow.fromWebContents(event.sender)) return false;
+      const url = new URL(event.senderFrame.url);
+      return url.protocol === `${SCHEME}:` && url.host === HOST;
+    },
+  });
   protocol.handle(SCHEME, (request) => {
     const filePath = resolveDistPath(request.url);
     if (!filePath) return new Response("Forbidden", { status: 403 });
