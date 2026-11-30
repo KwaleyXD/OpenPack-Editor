@@ -6,9 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initGrid, type Layer } from "./canvasEngine";
 import { parsePngToGrid } from "./imageLoader";
 import {
+  buildPackMcmeta,
   buildPackZip,
   exportCanvasToBlob,
   generateMcMeta,
+  PACK_FORMAT_PRESETS,
   packIconDataUrlToBlob,
   type EditedTexture,
 } from "./exportEngine";
@@ -48,8 +50,78 @@ describe("generateMcMeta", () => {
     expect(JSON.parse(generateMcMeta("Pack", 42)).pack.pack_format).toBe(42);
   });
 
+  it("provides legacy version presets and the current format 34 default", () => {
+    expect(PACK_FORMAT_PRESETS).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: "Minecraft 1.8.9", packFormat: 1 }),
+      expect.objectContaining({ label: "Minecraft 1.16.5", packFormat: 6 }),
+      expect.objectContaining({ label: "Minecraft 1.20.1", packFormat: 15 }),
+      expect.objectContaining({ label: "Minecraft 1.21 - 1.21.1", packFormat: 34 }),
+      expect.objectContaining({ label: "Minecraft 1.21.8", packFormat: 64 }),
+      expect.objectContaining({ label: "Custom", kind: "custom" }),
+    ]));
+    expect(JSON.parse(buildPackMcmeta({ packName: "Pack" }))).toEqual({
+      pack: { pack_format: 34, description: "Pack" },
+    });
+    expect(JSON.parse(buildPackMcmeta({
+      packName: "Compatible",
+      packFormat: 34,
+      supportedFormats: [18, 34],
+    })).pack).toEqual({
+      pack_format: 34,
+      supported_formats: [18, 34],
+      description: "Compatible",
+    });
+  });
+
+  it("serializes modern formats with min/max fields and no supported_formats key", () => {
+    const metadata = buildPackMcmeta({
+      packName: "Modern",
+      minFormat: 65,
+      maxFormat: [65, 1],
+      supportedFormats: [18, 64],
+    });
+    const parsed = JSON.parse(metadata);
+
+    expect(parsed.pack).toEqual({
+      description: "Modern",
+      min_format: 65,
+      max_format: [65, 1],
+    });
+    expect(parsed.pack).not.toHaveProperty("pack_format");
+    expect(parsed.pack).not.toHaveProperty("supported_formats");
+  });
+
+  it("serializes cross-version formats and preserves LF line endings", () => {
+    const metadata = buildPackMcmeta({
+      packName: "Cross version",
+      description: "Line one\r\nLine two",
+      minFormat: 64,
+      maxFormat: 65,
+    });
+
+    expect(metadata).not.toContain("\r");
+    expect(metadata.split("\n")).toHaveLength(8);
+    expect(JSON.parse(metadata)).toEqual({
+      pack: {
+        pack_format: 64,
+        min_format: 64,
+        max_format: 65,
+        description: "Line one\r\nLine two",
+      },
+    });
+  });
+
   it.each([0, -1, 1.5, NaN, Infinity])("rejects invalid format %s", (format) => {
     expect(() => generateMcMeta("Pack", format)).toThrow(RangeError);
+  });
+
+  it("rejects incomplete, reversed, and invalid compatibility ranges", () => {
+    expect(() => buildPackMcmeta({ packName: "Pack", minFormat: 65 }))
+      .toThrow("Both minFormat and maxFormat");
+    expect(() => buildPackMcmeta({ packName: "Pack", minFormat: 66, maxFormat: 65 }))
+      .toThrow("greater than maxFormat");
+    expect(() => buildPackMcmeta({ packName: "Pack", packFormat: 15, supportedFormats: [17, 20] }))
+      .toThrow("between 18 and 64");
   });
 
   it("rejects an empty pack name", () => {
@@ -195,6 +267,7 @@ describe("PNG and ZIP export", () => {
     expect(JSON.parse(await zip.file("pack.mcmeta")!.async("string"))).toEqual({
       pack: { pack_format: 42, description: "My Pack" },
     });
+
     expect(Object.values(zip.files).filter((entry) => !entry.dir).map((entry) => entry.name)).toEqual([
       "pack.mcmeta",
       "assets/minecraft/textures/block/stone.png",
@@ -214,6 +287,22 @@ describe("PNG and ZIP export", () => {
     expect(revokeObjectURL).not.toHaveBeenCalled();
     vi.runAllTimers();
     expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:export-test");
+  });
+
+  it("exports modern metadata when ZIP format options are supplied", async () => {
+    const blob = await buildPackZip("Modern Pack", [], {
+      minFormat: [65, 0],
+      maxFormat: 66,
+    });
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const metadata = await zip.file("pack.mcmeta")!.async("string");
+
+    expect(JSON.parse(metadata).pack).toEqual({
+      min_format: [65, 0],
+      max_format: 66,
+      description: "Modern Pack",
+    });
+    expect(metadata).not.toContain("\r");
   });
 
   it("allows metadata-only packs and sanitizes download filenames", async () => {

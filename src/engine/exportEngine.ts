@@ -10,6 +10,52 @@ export interface EditedTexture extends EngineState {
   metadata?: string;
 }
 
+export type PackFormatVersion = number | readonly [major: number, minor: number];
+
+export type PackFormatPreset =
+  | {
+    id: string;
+    label: string;
+    kind: "legacy";
+    packFormat: number;
+  }
+  | {
+    id: string;
+    label: string;
+    kind: "modern";
+    minFormat: PackFormatVersion;
+    maxFormat: PackFormatVersion;
+  }
+  | {
+    id: string;
+    label: string;
+    kind: "custom";
+  };
+
+export const PACK_FORMAT_PRESETS: readonly PackFormatPreset[] = [
+  { id: "1.8.9", label: "Minecraft 1.8.9", kind: "legacy", packFormat: 1 },
+  { id: "1.16.5", label: "Minecraft 1.16.5", kind: "legacy", packFormat: 6 },
+  { id: "1.20.1", label: "Minecraft 1.20.1", kind: "legacy", packFormat: 15 },
+  { id: "1.21", label: "Minecraft 1.21 - 1.21.1", kind: "legacy", packFormat: 34 },
+  { id: "1.21.4", label: "Minecraft 1.21.4", kind: "legacy", packFormat: 46 },
+  { id: "1.21.5", label: "Minecraft 1.21.5", kind: "legacy", packFormat: 55 },
+  { id: "1.21.8", label: "Minecraft 1.21.8", kind: "legacy", packFormat: 64 },
+  { id: "1.21.9+", label: "Minecraft 1.21.9+", kind: "modern", minFormat: 65, maxFormat: 69 },
+  { id: "custom", label: "Custom", kind: "custom" },
+];
+
+export interface PackMcmetaFormatOptions {
+  packFormat?: number;
+  supportedFormats?: readonly [min: number, max: number];
+  minFormat?: PackFormatVersion;
+  maxFormat?: PackFormatVersion;
+}
+
+export interface BuildPackMcmetaOptions extends PackMcmetaFormatOptions {
+  packName: string;
+  description?: string;
+}
+
 export function packIconDataUrlToBlob(dataUrl: string): Blob {
   const match = /^data:image\/png;base64,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)$/.exec(dataUrl);
   if (!match || match[1].length < 4 || dataUrl.length > 100_000) {
@@ -25,21 +71,83 @@ export function packIconDataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: "image/png" });
 }
 
-/** Format 34 is a legacy default; supply the format required by the target game version. */
-export function generateMcMeta(packName: string, packFormat = 34, description = packName): string {
-  if (!packName.trim()) {
-    throw new Error("Pack name must not be empty.");
+function assertPackFormatVersion(value: PackFormatVersion, field: string): void {
+  const parts = typeof value === "number" ? [value] : value;
+  if ((typeof value !== "number" && parts.length !== 2) ||
+    parts.some((part) => !Number.isSafeInteger(part) || part < 0)) {
+    throw new RangeError(`${field} must be a non-negative integer or [major, minor] tuple.`);
   }
-  if (!Number.isSafeInteger(packFormat) || packFormat <= 0) {
+}
+
+function comparePackFormatVersions(a: PackFormatVersion, b: PackFormatVersion): number {
+  const [aMajor, aMinor = 0] = typeof a === "number" ? [a, 0] : a;
+  const [bMajor, bMinor = 0] = typeof b === "number" ? [b, 0] : b;
+  return aMajor - bMajor || aMinor - bMinor;
+}
+
+function assertPackFormat(value: number): void {
+  if (!Number.isSafeInteger(value) || value <= 0) {
     throw new RangeError("Pack format must be a positive integer.");
   }
+}
 
-  return JSON.stringify({
-    pack: {
-      pack_format: packFormat,
-      description,
-    },
-  }, null, 2);
+function packFormatMajor(value: PackFormatVersion): number {
+  return typeof value === "number" ? value : value[0];
+}
+
+export function buildPackMcmeta(options: BuildPackMcmetaOptions): string {
+  if (!options.packName.trim()) {
+    throw new Error("Pack name must not be empty.");
+  }
+
+  const pack: Record<string, unknown> = {};
+  const hasModernRange = options.minFormat !== undefined || options.maxFormat !== undefined;
+
+  if (hasModernRange) {
+    if (options.minFormat === undefined || options.maxFormat === undefined) {
+      throw new RangeError("Both minFormat and maxFormat are required for a modern format range.");
+    }
+    assertPackFormatVersion(options.minFormat, "minFormat");
+    assertPackFormatVersion(options.maxFormat, "maxFormat");
+    if (comparePackFormatVersions(options.minFormat, options.maxFormat) > 0) {
+      throw new RangeError("minFormat must not be greater than maxFormat.");
+    }
+    if (packFormatMajor(options.minFormat) < 65 && packFormatMajor(options.maxFormat) >= 65) {
+      const packFormat = options.packFormat ?? packFormatMajor(options.minFormat);
+      assertPackFormat(packFormat);
+      pack.pack_format = packFormat;
+    } else if (packFormatMajor(options.maxFormat) < 65) {
+      throw new RangeError("A minFormat/maxFormat range must target Minecraft 1.21.9 or newer.");
+    }
+    pack.min_format = options.minFormat;
+    pack.max_format = options.maxFormat;
+  } else {
+    const packFormat = options.packFormat ?? 34;
+    assertPackFormat(packFormat);
+    pack.pack_format = packFormat;
+    if (options.supportedFormats !== undefined) {
+      if (packFormat >= 65) {
+        throw new RangeError("supportedFormats can only accompany a legacy pack format below 65.");
+      }
+      if (options.supportedFormats.length !== 2) {
+        throw new RangeError("supportedFormats must be an ordered range between 18 and 64.");
+      }
+      const [min, max] = options.supportedFormats;
+      if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) ||
+        min < 18 || max > 64 || min > max) {
+        throw new RangeError("supportedFormats must be an ordered range between 18 and 64.");
+      }
+      pack.supported_formats = [min, max];
+    }
+  }
+
+  pack.description = options.description ?? options.packName;
+  return JSON.stringify({ pack }, null, 2).replace(/\r\n/g, "\n");
+}
+
+/** Format 34 is the legacy default; numeric overrides remain pack_format values. */
+export function generateMcMeta(packName: string, packFormat = 34, description = packName): string {
+  return buildPackMcmeta({ packName, packFormat, description });
 }
 
 export function exportCanvasToBlob(
@@ -105,14 +213,21 @@ export function exportCanvasToBlob(
 export async function buildPackZip(
   packName: string,
   editedItems: readonly EditedTexture[],
-  packFormat = 34,
+  packFormatOrOptions: number | PackMcmetaFormatOptions = 34,
   packDescription = packName,
   sourceArchive?: Blob,
   packIcon?: Blob,
 ): Promise<Blob> {
   const zip = sourceArchive ? await JSZip.loadAsync(sourceArchive) : new JSZip();
   if (!sourceArchive || !zip.file("pack.mcmeta")) {
-    zip.file("pack.mcmeta", generateMcMeta(packName, packFormat, packDescription));
+    const formatOptions = typeof packFormatOrOptions === "number"
+      ? { packFormat: packFormatOrOptions }
+      : packFormatOrOptions;
+    zip.file("pack.mcmeta", buildPackMcmeta({
+      packName,
+      description: packDescription,
+      ...formatOptions,
+    }));
   }
   if (packIcon) zip.file("pack.png", packIcon);
 
