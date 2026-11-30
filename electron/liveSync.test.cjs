@@ -180,7 +180,7 @@ test("preload exposes only the scoped liveSync methods and forwards their payloa
     },
   });
   assert.equal(exposed.name, "electronAPI");
-  assert.deepEqual(Object.keys(exposed.api), ["liveSync"]);
+  assert.deepEqual(Object.keys(exposed.api), ["liveSync", "externalEditor"]);
   assert.deepEqual(Object.keys(exposed.api.liveSync), ["selectFolder", "verifyFolder", "writeFile", "deleteFile"]);
   const request = { folderPath: "/pack", relativePath: "pack.png", data: new Uint8Array([1]) };
   await exposed.api.liveSync.selectFolder();
@@ -195,6 +195,7 @@ test("preload exposes only the scoped liveSync methods and forwards their payloa
 
 test("main loads the sandboxed preload and only authorizes its own top-level renderer", async () => {
   let registration;
+  let externalRegistration;
   let windowOptions;
   const sender = { mainFrame: { url: "app://openpack/index.html" } };
   class BrowserWindow {
@@ -222,6 +223,9 @@ test("main loads the sandboxed preload and only authorizes its own top-level ren
       if (name === "./liveSync.cjs") {
         return { registerLiveSyncHandlers: (options) => { registration = options; } };
       }
+      if (name === "./externalEditor.cjs") {
+        return { registerExternalEditorHandlers: (options) => { externalRegistration = options; } };
+      }
       return require(name);
     },
   });
@@ -229,6 +233,7 @@ test("main loads the sandboxed preload and only authorizes its own top-level ren
   assert.equal(windowOptions.webPreferences.contextIsolation, true);
   assert.equal(windowOptions.webPreferences.nodeIntegration, false);
   assert.equal(windowOptions.webPreferences.sandbox, true);
+  assert.equal(externalRegistration.isTrustedSender, registration.isTrustedSender);
   assert.equal(registration.isTrustedSender({ sender, senderFrame: sender.mainFrame }), true);
   assert.equal(registration.isTrustedSender({ sender, senderFrame: { url: "app://openpack/index.html" } }), false);
   assert.equal(registration.isTrustedSender({ sender: {}, senderFrame: sender.mainFrame }), false);

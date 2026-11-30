@@ -2,6 +2,7 @@ const { app, BrowserWindow, protocol, net, shell, dialog, ipcMain } = require("e
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { registerLiveSyncHandlers } = require("./liveSync.cjs");
+const { registerExternalEditorHandlers } = require("./externalEditor.cjs");
 
 // Serving dist/ from a custom origin keeps root-relative URLs (/assets, /vanilla_base)
 // working and gives localStorage a stable origin for autosave.
@@ -53,17 +54,19 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  const isTrustedSender = (event) => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
+      !BrowserWindow.fromWebContents(event.sender)) return false;
+    const url = new URL(event.senderFrame.url);
+    return url.protocol === `${SCHEME}:` && url.host === HOST;
+  };
   registerLiveSyncHandlers({
     app,
     dialog,
     ipcMain,
-    isTrustedSender: (event) => {
-      if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
-        !BrowserWindow.fromWebContents(event.sender)) return false;
-      const url = new URL(event.senderFrame.url);
-      return url.protocol === `${SCHEME}:` && url.host === HOST;
-    },
+    isTrustedSender,
   });
+  registerExternalEditorHandlers({ app, shell, ipcMain, isTrustedSender });
   protocol.handle(SCHEME, (request) => {
     const filePath = resolveDistPath(request.url);
     if (!filePath) return new Response("Forbidden", { status: 403 });
